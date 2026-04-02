@@ -26,6 +26,7 @@ export const GameState = {
     thinkingLevel: 0,   // 0=反射 1=神経 2=思考 3=創発
     organCount: 0,
     evolvedSpecies: [],      // 発現済み進化種ID[]
+    organs: [],              // 発現済み器官名[]（evolvedSpecies とは別管理）
     experiencedEvents: [],   // 経験済みイベント ['famine','flare','collision','split']
   },
 
@@ -90,8 +91,13 @@ export const GameState = {
     this.colony.organCount = 0;
     this.colony.thinkingLevel = 0;
     this.colony.evolvedSpecies = [];
+    this.colony.organs = [];
+    this.colony.experiencedEvents = [];
     this.colony.networkDensity = Math.min(0.5, this.diversity * 0.8);
     this.colony.sporeDurability = this.hasStrain('spore') ? 0.5 : 0.2;
+    this.activeTraits = [];
+    this.environmentFlags = {};
+    this.hintIndex = 0;
     this.warningLevel = 0;
     this.collapseReason = null;
     this.log = [];

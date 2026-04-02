@@ -56,6 +56,11 @@ export class HintPanel {
     this.container.add(this.panel);
   }
 
+  hide() {
+    this.expanded = false;
+    this.panel.setVisible(false);
+  }
+
   toggle() {
     this.expanded = !this.expanded;
     this.panel.setVisible(this.expanded);

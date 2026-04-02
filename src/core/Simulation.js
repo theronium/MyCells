@@ -144,7 +144,7 @@ function checkOrganDifferentiation() {
       const organs = ['感覚器官', '処理器官', '推進器官', '貯蔵器官', '防護器官', '通信器官'];
       const name = organs[c.organCount - 1] || '複合器官';
       GameState.addLog(`🌿 器官分化：${name}が発現`);
-      if (!c.evolvedSpecies.includes(name)) c.evolvedSpecies.push(name);
+      if (!c.organs.includes(name)) c.organs.push(name);
     }
   }
 }

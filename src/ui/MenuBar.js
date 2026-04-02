@@ -24,7 +24,7 @@ export function attachMenuBar(scene) {
               historyPanel.toggle();
               panel.hide();
               landedPanel.hide();
-              hint.panel.setVisible(false);
+              hint.hide();
             });
 
   // 図鑑ボタン
@@ -41,7 +41,7 @@ export function attachMenuBar(scene) {
             panel.toggle();
             historyPanel.hide();
             landedPanel.hide();
-            hint.panel.setVisible(false);
+            hint.hide();
           });
 
   // 定着天体ボタン
@@ -58,7 +58,7 @@ export function attachMenuBar(scene) {
              landedPanel.toggle();
              historyPanel.hide();
              panel.hide();
-             hint.panel.setVisible(false);
+             hint.hide();
            });
 
   // ヒントパネル
