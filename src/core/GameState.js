@@ -42,6 +42,16 @@ export const GameState = {
   // 投入履歴
   history: [],
 
+  // 図鑑：発見済み進化種 { [id]: { generation, year, environment } }
+  discovered: {},
+
+  // 現在発動中の群特性ID[]
+  activeTraits: [],
+
+  // シナリオ状態
+  scenario: null,       // 選択中のシナリオID
+  hintIndex: 0,         // 現在表示中のヒントインデックス
+
   // 派生値：多様性（種数から計算）
   get diversity() {
     const active = this.colony.strains.filter(s => s.population > 0);
@@ -75,6 +85,30 @@ export const GameState = {
 
   hasStrain(key) {
     return this.colony.strains.some(s => s.key === key && s.population > 0);
+  },
+
+  // 進化種の発見記録
+  recordDiscovery(id) {
+    if (this.discovered[id]) return; // 既記録
+    this.discovered[id] = {
+      generation: this.colony.generation,
+      year: this.colony.year,
+      environment: { ...this.environmentFlags },
+    };
+    this.saveDiscovered();
+  },
+
+  saveDiscovered() {
+    try {
+      localStorage.setItem('mycells_discovered', JSON.stringify(this.discovered));
+    } catch (e) {}
+  },
+
+  loadDiscovered() {
+    try {
+      const raw = localStorage.getItem('mycells_discovered');
+      if (raw) this.discovered = JSON.parse(raw);
+    } catch (e) {}
   },
 
   saveHistory(result) {

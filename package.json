@@ -5,8 +5,11 @@
   "main": "index.js",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build"
+    "dev":     "vite --port 3031",
+    "start":   "vite --port 3031",
+    "stop":    "npx kill-port 3031",
+    "restart": "npx kill-port 3031 && vite --port 3031",
+    "build":   "vite build"
   },
   "keywords": [],
   "author": "",

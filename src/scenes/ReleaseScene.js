@@ -1,3 +1,4 @@
+import { attachMenuBar } from '../ui/MenuBar.js';
 import Phaser from 'phaser';
 import { GameState } from '../core/GameState.js';
 
@@ -71,6 +72,8 @@ export class ReleaseScene extends Phaser.Scene {
         GameState.addLog(`胞子放出：${DESTINATIONS.find(d => d.key === this.selected).label} へ`);
         this.scene.start('ApproachScene');
       });
+
+    attachMenuBar(this);
   }
 
   refreshDestBtns() {

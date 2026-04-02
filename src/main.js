@@ -5,6 +5,10 @@ import { ReleaseScene }  from './scenes/ReleaseScene.js';
 import { ApproachScene } from './scenes/ApproachScene.js';
 import { SurfaceScene }  from './scenes/SurfaceScene.js';
 import { GameOverScene } from './scenes/GameOverScene.js';
+import { GameState }     from './core/GameState.js';
+
+// 永続データのロード
+GameState.loadDiscovered();
 
 new Phaser.Game({
   type: Phaser.AUTO,

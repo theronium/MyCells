@@ -1,5 +1,7 @@
 import { GameState } from './GameState.js';
 import { checkEvolution } from './EvolutionEngine.js';
+import { COLONY_TRAITS } from './ColonyTraits.js';
+import { SCENARIO_MAP } from './ScenarioData.js';
 
 const RESOURCE_BONUS = {
   rich:   { energy: 8,  mutation: 0.005 },
@@ -44,8 +46,14 @@ export function stepGeneration() {
   checkOrganDifferentiation();
   checkThinkingEvolution();
 
-  // 進化種チェック（環境フラグはGameState.environmentFlagsから取得）
+  // 進化種チェック
   checkEvolution(GameState.environmentFlags || {});
+
+  // 群特性チェック
+  checkColonyTraits();
+
+  // シナリオヒントチェック
+  checkScenarioHints();
 
   // 終了世代チェック
   const endGen = GameState.setup.endGeneration;
@@ -69,6 +77,12 @@ function checkEvents(mutationRate) {
   if (c.energy <= 10 && c.energy > 0) {
     GameState.addLog('⚠ 飢餓状態：選択圧が上昇');
     if (!c.experiencedEvents.includes('famine')) c.experiencedEvents.push('famine');
+    GameState.environmentFlags = { ...GameState.environmentFlags, famine: true };
+  } else if (c.energy > 30) {
+    // 回復したら飢餓フラグを解除
+    const f = { ...GameState.environmentFlags };
+    delete f.famine;
+    GameState.environmentFlags = f;
   }
 
   // 断続平衡
@@ -104,6 +118,48 @@ function checkOrganDifferentiation() {
       GameState.addLog(`🌿 器官分化：${name}が発現`);
       if (!c.evolvedSpecies.includes(name)) c.evolvedSpecies.push(name);
     }
+  }
+}
+
+function checkColonyTraits() {
+  const c = GameState.colony;
+  const div = GameState.diversity;
+  const env = GameState.environmentFlags || {};
+  const prev = new Set(GameState.activeTraits);
+  const next = [];
+
+  for (const trait of COLONY_TRAITS) {
+    try {
+      if (trait.condition(c, div, env)) {
+        next.push(trait.id);
+        if (!prev.has(trait.id)) {
+          GameState.addLog(`✨ 群特性発動：${trait.nameJa}`);
+        }
+        // 毎世代効果を適用
+        const e = trait.effect;
+        if (e.energyBonus)     c.energy         = Math.min(200, c.energy         + e.energyBonus);
+        if (e.sporeDurability) c.sporeDurability = Math.min(1.0, c.sporeDurability + e.sporeDurability);
+        if (e.networkDensity)  c.networkDensity  = Math.min(1.0, c.networkDensity  + e.networkDensity);
+      }
+    } catch (err) { /* 条件エラーはスキップ */ }
+  }
+
+  GameState.activeTraits = next;
+}
+
+function checkScenarioHints() {
+  if (!GameState.scenario) return;
+  const scenario = SCENARIO_MAP[GameState.scenario];
+  if (!scenario) return;
+
+  const hints = scenario.hints;
+  const idx = GameState.hintIndex;
+  if (idx >= hints.length - 1) return;
+
+  const next = hints[idx + 1];
+  if (next.cleared && next.cleared(GameState)) {
+    GameState.hintIndex++;
+    GameState.addLog(`💡 ヒント更新：${next.text.slice(0, 20)}...`);
   }
 }
 

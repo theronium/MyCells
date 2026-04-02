@@ -1,3 +1,4 @@
+import { attachMenuBar } from '../ui/MenuBar.js';
 import Phaser from 'phaser';
 import { GameState } from '../core/GameState.js';
 
@@ -72,6 +73,8 @@ export class ApproachScene extends Phaser.Scene {
     this.add.text(width / 2, height - 160, hint, {
       fontSize: '12px', color: hasGravitySense ? '#88ffaa' : '#ff8866', fontFamily: 'monospace'
     }).setOrigin(0.5);
+
+    attachMenuBar(this);
   }
 
   resolveArrival(config) {

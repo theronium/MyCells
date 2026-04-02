@@ -1,3 +1,4 @@
+import { attachMenuBar } from '../ui/MenuBar.js';
 import Phaser from 'phaser';
 import { GameState, RESOURCE_LABELS } from '../core/GameState.js';
 
@@ -63,5 +64,7 @@ export class GameOverScene extends Phaser.Scene {
       backgroundColor: '#0d1a2a', padding: { x: 12, y: 8 }
     }).setOrigin(0.5).setInteractive({ useHandCursor: true })
       .on('pointerdown', () => this.scene.start('SetupScene'));
+
+    attachMenuBar(this);
   }
 }

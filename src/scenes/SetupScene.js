@@ -1,3 +1,4 @@
+import { attachMenuBar } from '../ui/MenuBar.js';
 import Phaser from 'phaser';
 import { GameState, BASE_STRAINS, PRESETS, RESOURCE_LABELS, RESOURCE_HELP } from '../core/GameState.js';
 
@@ -28,6 +29,7 @@ export class SetupScene extends Phaser.Scene {
     });
 
     this.updateConfirmBtn();
+    attachMenuBar(this);
   }
 
   createPresets(width) {

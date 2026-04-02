@@ -25,7 +25,9 @@ export function checkEvolution(environmentFlags = {}) {
       c.evolvedSpecies.push(sp.id);
       evolved.add(sp.id);
       newlyEvolved.push(sp.id);
-      GameState.addLog(`🧬 進化種発現：${sp.id}（${sp.category}）`);
+      GameState.recordDiscovery(sp.id);
+      const name = sp.nameJa || sp.id;
+      GameState.addLog(`🧬 進化種発現：${name}（${sp.category}）`);
     }
   }
 

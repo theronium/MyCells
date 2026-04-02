@@ -1,3 +1,4 @@
+import { attachMenuBar } from '../ui/MenuBar.js';
 import Phaser from 'phaser';
 import { GameState, RESOURCE_LABELS } from '../core/GameState.js';
 import { stepGeneration } from '../core/Simulation.js';
@@ -25,9 +26,15 @@ export class SphereScene extends Phaser.Scene {
     });
 
     // 菌種内訳
-    this.add.text(20, 260, '菌種内訳', { fontSize: '12px', color: '#667788', fontFamily: 'monospace' });
-    this.strainText = this.add.text(20, 278, '', {
+    this.add.text(20, 255, '菌種内訳', { fontSize: '12px', color: '#667788', fontFamily: 'monospace' });
+    this.strainText = this.add.text(20, 272, '', {
       fontSize: '11px', color: '#aabbaa', fontFamily: 'monospace', lineSpacing: 4
+    });
+
+    // 環境フラグ
+    this.add.text(20, 360, '環境', { fontSize: '12px', color: '#667788', fontFamily: 'monospace' });
+    this.flagText = this.add.text(20, 376, '', {
+      fontSize: '11px', color: '#88bbaa', fontFamily: 'monospace'
     });
 
     // ログ
@@ -93,6 +100,7 @@ export class SphereScene extends Phaser.Scene {
     });
 
     this.updateDisplay();
+    attachMenuBar(this);
   }
 
   refreshTimeRateBtns() {
@@ -124,6 +132,12 @@ export class SphereScene extends Phaser.Scene {
     this.strainText.setText(
       c.strains.map(s => `${s.label}: ${s.population.toLocaleString()}`).join('\n')
     );
+
+    const FLAG_LABELS = { famine: '飢餓', flare: 'フレア', vacuum: '真空' };
+    const activeFlags = Object.keys(GameState.environmentFlags)
+      .filter(k => GameState.environmentFlags[k])
+      .map(k => FLAG_LABELS[k] || k);
+    this.flagText.setText(activeFlags.length > 0 ? activeFlags.join('  ') : '—');
 
     const logLines = GameState.log.slice(0, 16).map(e => `[${e.turn}] ${e.message}`);
     this.logText.setText(logLines.join('\n'));
