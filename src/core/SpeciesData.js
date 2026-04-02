@@ -26,7 +26,7 @@ export const EVOLVED_SPECIES = [
 
   {
     id: 'sp_high_temp',
-    nameJa: null,
+    nameJa: '炎熱菌',
     category: 'adapt',
     trigger: {
       strains: ['spore', 'armor'],
@@ -38,7 +38,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_low_temp',
-    nameJa: null,
+    nameJa: '氷晶菌',
     category: 'adapt',
     trigger: {
       strains: ['spore', 'armor'],
@@ -50,7 +50,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_high_pressure',
-    nameJa: null,
+    nameJa: '深圧菌',
     category: 'adapt',
     trigger: {
       strains: ['armor', 'metabolism'],
@@ -62,7 +62,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_low_gravity',
-    nameJa: null,
+    nameJa: '微重力菌',
     category: 'adapt',
     trigger: {
       strains: ['motor', 'spore'],
@@ -74,7 +74,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_radiation',
-    nameJa: null,
+    nameJa: '耐線菌',
     category: 'adapt',
     trigger: {
       strains: ['armor'],
@@ -86,7 +86,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_vacuum',
-    nameJa: null,
+    nameJa: '真空外殻菌',
     category: 'adapt',
     trigger: {
       strains: ['armor'],
@@ -98,7 +98,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_acid',
-    nameJa: null,
+    nameJa: '酸耐菌',
     category: 'adapt',
     trigger: {
       strains: ['armor', 'metabolism'],
@@ -115,7 +115,7 @@ export const EVOLVED_SPECIES = [
 
   {
     id: 'sp_atmo_producer',
-    nameJa: null,
+    nameJa: '大気紡菌',
     category: 'terraform',
     trigger: {
       strains: ['photo'],
@@ -128,7 +128,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_temp_regulator',
-    nameJa: null,
+    nameJa: '熱調菌',
     category: 'terraform',
     trigger: {
       strains: ['photo', 'motor'],
@@ -141,7 +141,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_soil_former',
-    nameJa: null,
+    nameJa: '土壌造菌',
     category: 'terraform',
     trigger: {
       strains: ['photo', 'metabolism', 'symbiont'],
@@ -154,7 +154,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_gas_harvester',
-    nameJa: null,
+    nameJa: '気採菌',
     category: 'resource',
     trigger: {
       strains: ['motor', 'symbiont', 'metabolism'],
@@ -166,7 +166,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_metal_extractor',
-    nameJa: null,
+    nameJa: '金属溶出菌',
     category: 'resource',
     trigger: {
       strains: ['neural', 'metabolism'],
@@ -178,7 +178,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_shell_mycelium',
-    nameJa: null,
+    nameJa: '殻菌糸体',
     category: 'terraform',
     trigger: {
       strains: ['symbiont', 'metabolism'],
@@ -191,7 +191,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_geothermal',
-    nameJa: null,
+    nameJa: '地熱菌',
     category: 'resource',
     trigger: {
       strains: ['photo', 'metabolism'],
@@ -208,7 +208,7 @@ export const EVOLVED_SPECIES = [
 
   {
     id: 'sp_propulsion',
-    nameJa: null,
+    nameJa: '推進菌',
     category: 'disperse',
     trigger: {
       strains: ['motor', 'neural'],
@@ -220,7 +220,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_short_spore',
-    nameJa: null,
+    nameJa: '近距胞子菌',
     category: 'disperse',
     trigger: {
       strains: ['spore'],
@@ -232,7 +232,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_long_spore',
-    nameJa: null,
+    nameJa: '星間胞子菌',
     category: 'disperse',
     trigger: {
       strains: ['spore'],
@@ -245,7 +245,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_guided_spore',
-    nameJa: null,
+    nameJa: '誘導胞子菌',
     category: 'disperse',
     trigger: {
       strains: ['spore', 'motor'],
@@ -257,7 +257,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_spore_cannon',
-    nameJa: null,
+    nameJa: '胞子砲菌',
     category: 'disperse',
     trigger: {
       strains: ['spore', 'motor', 'symbiont'],
@@ -275,7 +275,7 @@ export const EVOLVED_SPECIES = [
 
   {
     id: 'sp_mag_field',
-    nameJa: null,
+    nameJa: '磁場生成菌',
     category: 'defense',
     trigger: {
       strains: ['armor', 'symbiont'],
@@ -287,7 +287,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_repair',
-    nameJa: null,
+    nameJa: '自己修復菌',
     category: 'defense',
     trigger: {
       strains: ['armor'],
@@ -299,7 +299,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_cooling',
-    nameJa: null,
+    nameJa: '冷却菌',
     category: 'defense',
     trigger: {
       strains: ['armor', 'metabolism'],
@@ -311,7 +311,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_plating',
-    nameJa: null,
+    nameJa: '装甲菌',
     category: 'defense',
     trigger: {
       strains: ['armor'],
@@ -323,7 +323,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_dormancy',
-    nameJa: null,
+    nameJa: '超休眠菌',
     category: 'defense',
     trigger: {
       strains: ['spore'],
@@ -341,7 +341,7 @@ export const EVOLVED_SPECIES = [
 
   {
     id: 'sp_em_comm',
-    nameJa: null,
+    nameJa: '電波菌',
     category: 'comm',
     trigger: {
       strains: ['neural'],
@@ -353,7 +353,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_gravity_sense',
-    nameJa: null,
+    nameJa: '重力感知菌',
     category: 'comm',
     trigger: {
       strains: ['neural', 'motor'],
@@ -365,7 +365,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_relay',
-    nameJa: null,
+    nameJa: '中継菌',
     category: 'comm',
     trigger: {
       strains: ['neural', 'symbiont'],
@@ -376,7 +376,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_resync',
-    nameJa: null,
+    nameJa: '再同期菌',
     category: 'comm',
     trigger: {
       strains: ['symbiont', 'neural'],
@@ -388,7 +388,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_quantum_comm',
-    nameJa: null,
+    nameJa: '量子通信菌',
     category: 'comm',
     trigger: {
       strains: ['neural'],
@@ -406,7 +406,7 @@ export const EVOLVED_SPECIES = [
 
   {
     id: 'sp_sensor',
-    nameJa: null,
+    nameJa: '感知菌',
     category: 'intel',
     trigger: {
       strains: ['photo', 'motor', 'neural'],
@@ -417,7 +417,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_processor',
-    nameJa: null,
+    nameJa: '処理菌',
     category: 'intel',
     trigger: {
       strains: ['photo', 'neural'],
@@ -429,7 +429,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_memory',
-    nameJa: null,
+    nameJa: '記憶菌',
     category: 'intel',
     trigger: {
       strains: ['neural', 'symbiont', 'armor'],
@@ -441,7 +441,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_judgment',
-    nameJa: null,
+    nameJa: '判断菌',
     category: 'intel',
     trigger: {
       strains: ['neural', 'symbiont', 'photo'],
@@ -453,7 +453,7 @@ export const EVOLVED_SPECIES = [
   },
   {
     id: 'sp_emergence',
-    nameJa: null,
+    nameJa: '創発菌',
     category: 'intel',
     trigger: {
       balancedAll: true,
