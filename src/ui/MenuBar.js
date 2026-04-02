@@ -1,5 +1,6 @@
-import { CodexPanel } from './CodexPanel.js';
-import { HintPanel }  from './HintPanel.js';
+import { CodexPanel }   from './CodexPanel.js';
+import { HintPanel }    from './HintPanel.js';
+import { HistoryPanel } from './HistoryPanel.js';
 
 /**
  * 全Sceneに共通のメニューバーを追加するユーティリティ。
@@ -8,8 +9,20 @@ import { HintPanel }  from './HintPanel.js';
 export function attachMenuBar(scene) {
   const { width } = scene.scale;
 
+  // 履歴ボタン
+  const historyBtn = scene.add.text(width - 12, 8, '📋 履歴', {
+    fontSize: '12px', color: '#88aacc', fontFamily: 'monospace',
+    backgroundColor: '#0d1422', padding: { x: 8, y: 4 }
+  }).setOrigin(1, 0).setDepth(99).setInteractive({ useHandCursor: true });
+
+  const historyPanel = new HistoryPanel(scene);
+
+  historyBtn.on('pointerover', () => historyBtn.setColor('#aaccff'))
+            .on('pointerout',  () => historyBtn.setColor('#88aacc'))
+            .on('pointerdown', () => { historyPanel.toggle(); panel.hide(); hint.panel.setVisible(false); });
+
   // 図鑑ボタン
-  const codexBtn = scene.add.text(width - 12, 8, '📖 図鑑', {
+  const codexBtn = scene.add.text(width - 82, 8, '📖 図鑑', {
     fontSize: '12px', color: '#88bbaa', fontFamily: 'monospace',
     backgroundColor: '#0d1f14', padding: { x: 8, y: 4 }
   }).setOrigin(1, 0).setDepth(99).setInteractive({ useHandCursor: true });
@@ -18,7 +31,7 @@ export function attachMenuBar(scene) {
 
   codexBtn.on('pointerover', () => codexBtn.setColor('#aaffcc'))
           .on('pointerout',  () => codexBtn.setColor('#88bbaa'))
-          .on('pointerdown', () => { panel.toggle(); hint.panel.setVisible(false); });
+          .on('pointerdown', () => { panel.toggle(); historyPanel.hide(); hint.panel.setVisible(false); });
 
   // ヒントパネル
   const hint = new HintPanel(scene);
@@ -30,5 +43,5 @@ export function attachMenuBar(scene) {
     loop: true,
   });
 
-  return { codexBtn, panel, hint };
+  return { codexBtn, panel, hint, historyBtn, historyPanel };
 }

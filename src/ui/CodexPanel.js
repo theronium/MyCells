@@ -96,35 +96,40 @@ export class CodexPanel {
     });
     this.container.add(this.summaryText);
 
-    // モード切替（進化種 / 群特性）
+    // モード切替（右上に配置 — カテゴリタブと重ならないよう y+36 右側）
     this.mode = 'species'; // 'species' | 'traits'
-    const modeSpecies = this.scene.add.text(x + 16, y + 56, '進化種', {
-      fontSize: '12px', color: '#aaffcc', fontFamily: 'monospace',
-      backgroundColor: '#115533', padding: { x: 10, y: 5 }
+    this.listOffset = 0;
+    const modeSpecies = this.scene.add.text(x + W - 170, y + 36, '進化種', {
+      fontSize: '11px', color: '#aaffcc', fontFamily: 'monospace',
+      backgroundColor: '#115533', padding: { x: 8, y: 4 }
     }).setInteractive({ useHandCursor: true }).on('pointerdown', () => {
       this.mode = 'species';
-      modeSpecies.setBackgroundColor('#115533');
-      modeTraits.setBackgroundColor('#111a11');
+      modeSpecies.setBackgroundColor('#115533').setColor('#aaffcc');
+      modeTraits.setBackgroundColor('#111a11').setColor('#aaccff');
       this.currentCategory = 'adapt';
+      this.listOffset = 0;
+      this._setTabsVisible(true);
       this._refreshTabs();
       this._refreshList();
       this.detailContainer.setVisible(false);
     });
     this.container.add(modeSpecies);
 
-    const modeTraits = this.scene.add.text(x + 90, y + 56, '群特性', {
-      fontSize: '12px', color: '#aaccff', fontFamily: 'monospace',
-      backgroundColor: '#111a11', padding: { x: 10, y: 5 }
+    const modeTraits = this.scene.add.text(x + W - 80, y + 36, '群特性', {
+      fontSize: '11px', color: '#aaccff', fontFamily: 'monospace',
+      backgroundColor: '#111a11', padding: { x: 8, y: 4 }
     }).setInteractive({ useHandCursor: true }).on('pointerdown', () => {
       this.mode = 'traits';
-      modeTraits.setBackgroundColor('#112244');
-      modeSpecies.setBackgroundColor('#111a11');
+      modeTraits.setBackgroundColor('#112244').setColor('#aaccff');
+      modeSpecies.setBackgroundColor('#111a11').setColor('#aaccaa');
+      this.listOffset = 0;
+      this._setTabsVisible(false);
       this._refreshList();
       this.detailContainer.setVisible(false);
     });
     this.container.add(modeTraits);
 
-    // カテゴリタブ（進化種モード）
+    // カテゴリタブ（進化種モード、y+56）
     this.tabBtns = {};
     const cats = Object.keys(CATEGORY_LABELS);
     cats.forEach((cat, i) => {
@@ -138,6 +143,7 @@ export class CodexPanel {
         .on('pointerdown', () => {
           this.currentCategory = cat;
           this.selectedSpecies = null;
+          this.listOffset = 0;
           this._refreshList();
           this._refreshTabs();
           this.detailContainer.setVisible(false);
@@ -178,8 +184,35 @@ export class CodexPanel {
     this.detailContainer.add(this.detailTitle);
     this.detailContainer.add(this.detailBody);
 
+    // スクロールボタン（群特性モード用）
+    this._prevBtn = this.scene.add.text(x + 24, y + 440, '▲ 前', {
+      fontSize: '10px', color: '#446644', fontFamily: 'monospace',
+      backgroundColor: '#0a1a0a', padding: { x: 6, y: 3 }
+    }).setInteractive({ useHandCursor: true })
+      .on('pointerdown', () => {
+        this.listOffset = Math.max(0, this.listOffset - 8);
+        this._refreshList();
+      }).setVisible(false);
+    this.container.add(this._prevBtn);
+
+    this._nextBtn = this.scene.add.text(x + 90, y + 440, '▼ 次', {
+      fontSize: '10px', color: '#446644', fontFamily: 'monospace',
+      backgroundColor: '#0a1a0a', padding: { x: 6, y: 3 }
+    }).setInteractive({ useHandCursor: true })
+      .on('pointerdown', () => {
+        this.listOffset += 8;
+        this._refreshList();
+      }).setVisible(false);
+    this.container.add(this._nextBtn);
+
     // オーバーレイのx座標保存
     this._x = x; this._y = y; this._W = W; this._H = H;
+  }
+
+  _setTabsVisible(visible) {
+    Object.values(this.tabBtns).forEach(btn => btn.setVisible(visible));
+    if (this._prevBtn) this._prevBtn.setVisible(!visible && this.listOffset > 0);
+    if (this._nextBtn) this._nextBtn.setVisible(!visible && this.listOffset + 8 < COLONY_TRAITS.length);
   }
 
   _refreshTabs() {
@@ -224,6 +257,7 @@ export class CodexPanel {
       );
       item._spId = sp.id;
       item._known = isKnown;
+      item.setInteractive({ useHandCursor: true });
       item.off('pointerdown').on('pointerdown', () => {
         this.selectedSpecies = sp.id;
         this._refreshList();
@@ -236,31 +270,37 @@ export class CodexPanel {
     const active = new Set(GameState.activeTraits);
     const total = COLONY_TRAITS.length;
     const activeCount = COLONY_TRAITS.filter(t => active.has(t.id)).length;
-    this.summaryText.setText(`発動中: ${activeCount} / ${total} 特性`);
+    const offset = this.listOffset || 0;
+    this.summaryText.setText(`発動中: ${activeCount} / ${total} 特性  [${offset + 1}〜${Math.min(offset + 8, total)}]`);
 
     this.listItems.forEach((item, i) => {
-      const trait = COLONY_TRAITS[i];
+      const trait = COLONY_TRAITS[i + offset];
       if (!trait) { item.setText('').removeInteractive(); item._spId = null; return; }
 
       const isActive = active.has(trait.id);
       const catLabel = TRAIT_CATEGORY_LABELS[trait.category] || trait.category;
       item.setText(
         isActive
-          ? `▶ ${trait.nameJa}  [${catLabel}]\n発動中`
-          : `  ${trait.nameJa}  [${catLabel}]\n未発動`
+          ? `▶ ${trait.nameJa}  [${catLabel}]\n  ✦ 発動中`
+          : `○ ${trait.nameJa}  [${catLabel}]\n  条件: ${trait.hint}`
       );
-      item.setColor(isActive ? '#aaffcc' : '#556655');
+      item.setColor(isActive ? '#ccffcc' : '#445555');
       item.setBackgroundColor(
-        this.selectedSpecies === trait.id ? '#1a3a1a' :
-        isActive ? '#0a2010' : '#070f07'
+        this.selectedSpecies === trait.id ? (isActive ? '#1a4a2a' : '#1a2a3a') :
+        isActive ? '#0a2a14' : '#050d0d'
       );
       item._spId = trait.id;
+      item.setInteractive({ useHandCursor: true });
       item.off('pointerdown').on('pointerdown', () => {
         this.selectedSpecies = trait.id;
         this._refreshTraitList();
         this._showTraitDetail(trait, isActive);
       });
     });
+
+    // スクロールボタン表示更新
+    if (this._prevBtn) this._prevBtn.setVisible(offset > 0);
+    if (this._nextBtn) this._nextBtn.setVisible(offset + 8 < total);
   }
 
   _showTraitDetail(trait, isActive) {
@@ -339,9 +379,17 @@ export class CodexPanel {
   show() {
     this.visible = true;
     this.container.setVisible(true);
+    this.selectedSpecies = null;
+    this.listOffset = 0;
+    // 種モードで開く
+    if (this.mode === 'traits') {
+      this._setTabsVisible(false);
+    } else {
+      this._setTabsVisible(true);
+      this._refreshTabs();
+    }
     this._refreshList();
     this.detailContainer.setVisible(false);
-    this.selectedSpecies = null;
   }
 
   hide() {

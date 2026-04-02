@@ -21,9 +21,16 @@ export function stepGeneration() {
   c.generation++;
   c.year = c.generation * YEARS_PER_GEN;
 
-  // エネルギー変動
-  const maintenanceCost = 1 + c.organCount * 0.5 + c.thinkingLevel * 0.8;
-  c.energy = Math.min(200, Math.max(0, c.energy + bonus.energy - maintenanceCost));
+  // エネルギー変動（個体数に連動して産出・代謝消費が変化）
+  // 産出: 基礎1 + 環境ボーナス×個体数比 → 個体が減れば産出も減るが消費も減る
+  // 消費: 代謝2×個体数比（可変） + 器官・思考レベル維持（固定）
+  // これにより「個体数が減 → 代謝消費が減 → 収支改善 → 個体回復」の揺り返しが生まれる
+  const popFactor = Math.min(1.0, c.totalPopulation / 500);
+  const energyIn  = 1 + bonus.energy * popFactor;
+  const energyOut = 2 * popFactor + c.organCount * 0.5 + c.thinkingLevel * 0.8;
+  c.energyIn  = energyIn;
+  c.energyOut = energyOut;
+  c.energy = Math.min(200, Math.max(0, c.energy + energyIn - energyOut));
 
   // 菌糸密度
   const diversity = GameState.diversity;
@@ -62,9 +69,30 @@ export function stepGeneration() {
     return 'end';
   }
 
+  // 警告レベル更新
+  if (c.energy <= 0) {
+    GameState.warningLevel = 2;
+  } else if (c.energy < 20) {
+    GameState.warningLevel = 1;
+  } else {
+    GameState.warningLevel = 0;
+  }
+
   // 崩壊チェック
   if (c.totalPopulation <= 0) {
-    GameState.addLog('💀 群崩壊：全個体消滅');
+    const infraCost = c.organCount * 0.5 + c.thinkingLevel * 0.8;
+    let reason;
+    if (c.energy <= 0 && infraCost > 1.5) {
+      reason = `維持コスト超過（器官×${c.organCount}・思考Lv${c.thinkingLevel}、固定消費${infraCost.toFixed(1)}/世代）`;
+    } else if (c.energy <= 0 && GameState.setup.resourceType === 'famine') {
+      reason = '飢餓環境によるエネルギー枯渇';
+    } else if (c.energy <= 0) {
+      reason = 'エネルギー枯渇による個体消滅';
+    } else {
+      reason = '個体数消滅（原因不明）';
+    }
+    GameState.collapseReason = reason;
+    GameState.addLog(`💀 群崩壊：${reason}`);
     return 'collapse';
   }
 

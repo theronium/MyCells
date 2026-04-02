@@ -34,19 +34,27 @@ export class SetupScene extends Phaser.Scene {
 
   createPresets(width) {
     this.add.text(20, 52, 'プリセット', { fontSize: '12px', color: '#667788', fontFamily: 'monospace' });
+    this.presetBtns = {};
+    this.activePreset = null;
+
     PRESETS.forEach((preset, i) => {
       const btn = this.add.text(20 + i * 130, 68, preset.label, {
         fontSize: '12px', color: '#aaccaa', fontFamily: 'monospace',
         backgroundColor: '#0d2a1a', padding: { x: 8, y: 4 }
       }).setInteractive({ useHandCursor: true })
         .on('pointerover', () => this.helpText.setText(`[${preset.label}] ${preset.desc}`))
-        .on('pointerout',  () => this.helpText.setText(''))
-        .on('pointerdown', () => this.applyPreset(preset));
+        .on('pointerout',  () => {
+          if (this.activePreset !== preset.label) {
+            this.helpText.setText('');
+          }
+        })
+        .on('pointerdown', () => this.applyPreset(preset, btn));
+      this.presetBtns[preset.label] = btn;
     });
   }
 
   createStrainPanel() {
-    this.add.text(20, 105, '株を選択（複数可・個体数を指定）', {
+    this.strainHeader = this.add.text(20, 105, '株を選択（複数可・個体数を指定）', {
       fontSize: '12px', color: '#88aacc', fontFamily: 'monospace'
     });
 
@@ -94,7 +102,7 @@ export class SetupScene extends Phaser.Scene {
 
   createEnvironmentPanel(width) {
     const x = 310;
-    this.add.text(x, 105, '環境設計', { fontSize: '12px', color: '#88aacc', fontFamily: 'monospace' });
+    this.envHeader = this.add.text(x, 105, '環境設計', { fontSize: '12px', color: '#88aacc', fontFamily: 'monospace' });
 
     const types = Object.keys(RESOURCE_LABELS);
     this.resourceBtns = {};
@@ -190,7 +198,32 @@ export class SetupScene extends Phaser.Scene {
     this.selectedEndGen = preset.endGeneration;
     this.refreshEndGenBtns();
 
-    this.helpText.setText(`プリセット「${preset.label}」を適用`);
+    // プリセットボタンのハイライト切替
+    this.activePreset = preset.label;
+    Object.entries(this.presetBtns).forEach(([label, btn]) => {
+      btn.setBackgroundColor(label === preset.label ? '#225544' : '#0d2a1a');
+      btn.setColor(label === preset.label ? '#ccffdd' : '#aaccaa');
+    });
+
+    // 押したボタンを一瞬フラッシュ
+    const activeBtn = this.presetBtns[preset.label];
+    activeBtn.setBackgroundColor('#55ffaa');
+    activeBtn.setColor('#001a0a');
+    this.time.delayedCall(120, () => {
+      activeBtn.setBackgroundColor('#225544');
+      activeBtn.setColor('#ccffdd');
+    });
+
+    // 株パネルと環境パネルのヘッダをフラッシュ
+    this.strainHeader.setColor('#ccffcc');
+    this.envHeader.setColor('#ccffcc');
+    this.time.delayedCall(300, () => {
+      this.strainHeader.setColor('#88aacc');
+      this.envHeader.setColor('#88aacc');
+    });
+
+    const strainSummary = preset.strains.map(ps => `${ps.key}×${ps.population}`).join(' ');
+    this.helpText.setText(`▶ 「${preset.label}」適用 — ${strainSummary} / ×${preset.timeRate}`);
     this.updateConfirmBtn();
   }
 

@@ -19,6 +19,8 @@ export const GameState = {
     strains: [],        // 現在の菌種構成 [{ key, label, population }]
     totalPopulation: 0,
     energy: 100,
+    energyIn: 0,        // 直前世代の産出量（表示用）
+    energyOut: 0,       // 直前世代の消費量（表示用）
     networkDensity: 0.2,
     sporeDurability: 0.3,
     thinkingLevel: 0,   // 0=反射 1=神経 2=思考 3=創発
@@ -47,6 +49,12 @@ export const GameState = {
 
   // 現在発動中の群特性ID[]
   activeTraits: [],
+
+  // 警告レベル（毎世代更新）0=正常 1=注意 2=危機
+  warningLevel: 0,
+
+  // 群崩壊の原因（saveHistoryで保存）
+  collapseReason: null,
 
   // シナリオ状態
   scenario: null,       // 選択中のシナリオID
@@ -78,6 +86,8 @@ export const GameState = {
     this.colony.evolvedSpecies = [];
     this.colony.networkDensity = Math.min(0.5, this.diversity * 0.8);
     this.colony.sporeDurability = this.hasStrain('spore') ? 0.5 : 0.2;
+    this.warningLevel = 0;
+    this.collapseReason = null;
     this.log = [];
     this.addLog(`投入確定：${s.strains.map(st => `${st.label}×${st.population}`).join('、')}`);
     this.addLog(`環境：${RESOURCE_LABELS[s.resourceType]}　時間倍率：×${s.timeRate}`);
@@ -115,8 +125,10 @@ export const GameState = {
     this.history.unshift({
       setup: { ...this.setup, strains: [...this.setup.strains] },
       result,
+      collapseReason: this.collapseReason,
       finalGeneration: this.colony.generation,
       finalYear: this.colony.year,
+      finalEnergy: this.colony.energy,
       evolvedSpecies: [...this.colony.evolvedSpecies],
       log: this.log.slice(0, 20),
     });

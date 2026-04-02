@@ -37,6 +37,12 @@ export class SphereScene extends Phaser.Scene {
       fontSize: '11px', color: '#88bbaa', fontFamily: 'monospace'
     });
 
+    // 警告表示
+    this.warningText = this.add.text(width / 2, 58, '', {
+      fontSize: '12px', color: '#ff4444', fontFamily: 'monospace',
+      backgroundColor: '#2a0000', padding: { x: 10, y: 4 }
+    }).setOrigin(0.5).setVisible(false);
+
     // ログ
     this.add.text(width - 230, 55, 'イベントログ', {
       fontSize: '12px', color: '#667788', fontFamily: 'monospace'
@@ -116,11 +122,17 @@ export class SphereScene extends Phaser.Scene {
       ? ` / ${GameState.setup.endGeneration}世代`
       : '';
 
+    const balance = c.energyIn - c.energyOut;
+    const balanceSign = balance >= 0 ? '+' : '';
+    const balanceStr = `${balanceSign}${balance.toFixed(1)}/世代`;
+    const balanceColor = balance > 0.5 ? '✚' : balance < -0.5 ? '▼' : '─';
+
     this.statusText.setText([
       `世代         : ${c.generation}${endGenLabel}`,
       `経過年数     : ${c.year.toLocaleString()} 年`,
       `総個体数     : ${c.totalPopulation.toLocaleString()}`,
-      `エネルギー   : ${c.energy.toFixed(1)}`,
+      `エネルギー   : ${c.energy.toFixed(1)}  収支 ${balanceColor}${balanceStr}`,
+      `  産出: ${c.energyIn.toFixed(2)}  消費: ${c.energyOut.toFixed(2)}`,
       `菌糸密度     : ${(c.networkDensity * 100).toFixed(1)}%`,
       `多様性       : ${(GameState.diversity * 100).toFixed(1)}%`,
       `胞子耐久度   : ${(c.sporeDurability * 100).toFixed(1)}%`,
@@ -141,5 +153,16 @@ export class SphereScene extends Phaser.Scene {
 
     const logLines = GameState.log.slice(0, 16).map(e => `[${e.turn}] ${e.message}`);
     this.logText.setText(logLines.join('\n'));
+
+    const warn = GameState.warningLevel;
+    if (warn === 2) {
+      this.warningText.setText('⚠ 絶滅危機：エネルギー枯渇・個体数減少中')
+        .setColor('#ff4444').setBackgroundColor('#2a0000').setVisible(true);
+    } else if (warn === 1) {
+      this.warningText.setText('⚠ エネルギー不足（危険域）')
+        .setColor('#ffaa44').setBackgroundColor('#1a1000').setVisible(true);
+    } else {
+      this.warningText.setVisible(false);
+    }
   }
 }
