@@ -95,8 +95,7 @@ export class LandedBodiesPanel {
       btn.on('pointerover', () => btn.setBackgroundColor('#0d3a22'));
       btn.on('pointerout',  () => btn.setBackgroundColor('#0a2a1a'));
       btn.on('pointerdown', () => {
-        GameState.destination = body.destination;
-        GameState.phase = 'approach';
+        GameState.navigate(body.destination);
         GameState.addLog(`📍 再訪：${destName}`);
         this.hide();
         this.scene.scene.start('ApproachScene');

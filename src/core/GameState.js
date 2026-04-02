@@ -195,6 +195,73 @@ export const GameState = {
     this.destination = null;
     this.phase = 'setup';
   },
+
+  // ── ラン開始 API ───────────────────────────────────────
+  // SetupScene の commit() から呼ぶ。setup への直書きをここに集約。
+  prepareAndCommit(strains, resourceType, timeRate, endGeneration) {
+    this.setup.strains = strains;
+    this.setup.resourceType = resourceType;
+    this.setup.timeRate = timeRate;
+    this.setup.endGeneration = endGeneration;
+    this.commitSetup();
+  },
+
+  // ── ナビゲーション API ─────────────────────────────────
+  // 移動先を確定してApproachフェーズへ遷移する正規ルート。
+  navigate(destination) {
+    this.destination = destination;
+    this.phase = 'approach';
+  },
+
+  // ApproachScene の完全定着成功時に呼ぶ。
+  land() {
+    this.phase = 'surface';
+  },
+
+  // ApproachScene の部分定着時に呼ぶ。colony の直書きをここに集約。
+  applyPartialLanding(survivedStrains) {
+    this.colony.strains = survivedStrains.map(s => ({ ...s, population: Math.floor(s.population * 0.3) }));
+    this.colony.totalPopulation = this.colony.strains.reduce((sum, s) => sum + s.population, 0);
+    this.addLog(`⚠ 部分定着：${this.colony.strains.length}種が生き残り`);
+    this.phase = 'surface';
+  },
+
+  // ── 環境 API ──────────────────────────────────────────
+  // environmentFlags の直書きをここに集約。
+  setEnvironment(flags) {
+    this.environmentFlags = { ...flags };
+  },
+
+  // ── 天体アクション API ─────────────────────────────────
+  // SurfaceScene の executeAction() から呼ぶ。colony 直書きをここに集約。
+  applyColonyAction(key) {
+    const c = this.colony;
+    switch (key) {
+      case 'terraform':
+        c.energy = Math.min(200, c.energy + 20);
+        this.addLog(this.environmentFlags.high_temp
+          ? '🌍 テラフォーミング：高温環境の改変を開始'
+          : '🌍 テラフォーミング開始：環境改変中');
+        break;
+      case 'gas_harvest':
+        c.energy = Math.min(200, c.energy + 30);
+        this.addLog('⛽ ガス資源採取：エネルギー収支改善');
+        break;
+      case 'descend':
+        c.sporeDurability = Math.min(1.0, c.sporeDurability + 0.05);
+        this.addLog('⬇ 降下：地下資源にアクセス');
+        break;
+      case 'spore_cannon':
+        c.sporeDurability = Math.min(1.0, c.sporeDurability + 0.1);
+        this.addLog('🚀 胞子砲台化：次の放出到達率↑');
+        break;
+    }
+  },
+
+  // ── 時間倍率 API ───────────────────────────────────────
+  setTimeRate(rate) {
+    this.setup.timeRate = rate;
+  },
 };
 
 export const RESOURCE_LABELS = {

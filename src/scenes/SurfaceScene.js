@@ -56,7 +56,7 @@ export class SurfaceScene extends Phaser.Scene {
     const destLabel = DEST_LABELS[dest] || '天体';
 
     // 基本フラグをセット（前の天体のフラグは引き継がない）
-    GameState.environmentFlags = { ...DEST_BASE_FLAGS[dest] || {} };
+    GameState.setEnvironment(DEST_BASE_FLAGS[dest] || {});
     GameState.addLog(`📍 定着：${destLabel}（環境フラグ更新）`);
 
     this.add.rectangle(0, 0, width, height, 0x010a04).setOrigin(0);
@@ -186,7 +186,7 @@ export class SurfaceScene extends Phaser.Scene {
   setTempPreset(tp) {
     // 以前の温度フラグを除去してから新しいフラグを適用
     const base = { ...DEST_BASE_FLAGS[GameState.destination] || {} };
-    GameState.environmentFlags = { ...base, ...tp.flags };
+    GameState.setEnvironment({ ...base, ...tp.flags });
     this.currentTempKey = tp.key;
     Object.entries(this.tempBtns).forEach(([key, btn]) => {
       const preset = TEMP_PRESETS.find(p => p.key === key);
@@ -197,30 +197,7 @@ export class SurfaceScene extends Phaser.Scene {
   }
 
   executeAction(key) {
-    const c = GameState.colony;
-    switch (key) {
-      case 'terraform':
-        c.energy = Math.min(200, c.energy + 20);
-        // テラフォーミング開始でhigh_tempがあれば徐々に緩和
-        if (GameState.environmentFlags.high_temp) {
-          GameState.addLog('🌍 テラフォーミング：高温環境の改変を開始');
-        } else {
-          GameState.addLog('🌍 テラフォーミング開始：環境改変中');
-        }
-        break;
-      case 'gas_harvest':
-        c.energy = Math.min(200, c.energy + 30);
-        GameState.addLog('⛽ ガス資源採取：エネルギー収支改善');
-        break;
-      case 'descend':
-        c.sporeDurability = Math.min(1.0, c.sporeDurability + 0.05);
-        GameState.addLog('⬇ 降下：地下資源にアクセス');
-        break;
-      case 'spore_cannon':
-        c.sporeDurability = Math.min(1.0, c.sporeDurability + 0.1);
-        GameState.addLog('🚀 胞子砲台化：次の放出到達率↑');
-        break;
-    }
+    GameState.applyColonyAction(key);
     this.updateDisplay();
   }
 

@@ -311,11 +311,7 @@ export class SetupScene extends Phaser.Scene {
       if (pop > 0) strains.push({ key: bs.key, label: bs.label, population: pop });
     });
 
-    GameState.setup.strains = strains;
-    GameState.setup.resourceType = this.selectedResource;
-    GameState.setup.timeRate = this.selectedTimeRate;
-    GameState.setup.endGeneration = this.selectedEndGen;
-    GameState.commitSetup();
+    GameState.prepareAndCommit(strains, this.selectedResource, this.selectedTimeRate, this.selectedEndGen);
 
     this.scene.start('SphereScene');
   }

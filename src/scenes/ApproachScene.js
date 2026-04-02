@@ -91,7 +91,7 @@ export class ApproachScene extends Phaser.Scene {
       // 完全定着
       GameState.addLog(`✅ 完全定着成功：${config.label}`);
       this.statusText.setText('定着成功！').setColor('#88ffaa');
-      GameState.phase = 'surface';
+      GameState.land();
       this.time.delayedCall(1500, () => this.scene.start('SurfaceScene'));
     } else if (roll < successRate) {
       // 部分定着（株の一部のみ生き残り）
@@ -99,11 +99,8 @@ export class ApproachScene extends Phaser.Scene {
         .filter(s => s.population > 0)
         .sort(() => Math.random() - 0.5)
         .slice(0, Math.max(1, Math.floor(c.strains.length * 0.5)));
-      c.strains = survived.map(s => ({ ...s, population: Math.floor(s.population * 0.3) }));
-      c.totalPopulation = c.strains.reduce((sum, s) => sum + s.population, 0);
-      GameState.addLog(`⚠ 部分定着：${c.strains.length}種が生き残り`);
-      this.statusText.setText(`部分定着（${c.strains.length}種）`).setColor('#ffcc44');
-      GameState.phase = 'surface';
+      GameState.applyPartialLanding(survived);
+      this.statusText.setText(`部分定着（${GameState.colony.strains.length}種）`).setColor('#ffcc44');
       this.time.delayedCall(1500, () => this.scene.start('SurfaceScene'));
     } else {
       // 全滅

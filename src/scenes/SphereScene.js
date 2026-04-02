@@ -61,7 +61,7 @@ export class SphereScene extends Phaser.Scene {
         backgroundColor: rate === GameState.setup.timeRate ? '#225544' : '#112233',
         padding: { x: 8, y: 4 }
       }).setInteractive({ useHandCursor: true }).on('pointerdown', () => {
-        GameState.setup.timeRate = rate;
+        GameState.setTimeRate(rate);
         const delay = Math.max(80, 800 / Math.sqrt(rate));
         this.simTimer.delay = delay;
         this.refreshTimeRateBtns();

@@ -67,8 +67,7 @@ export class ReleaseScene extends Phaser.Scene {
     }).setOrigin(0.5).setInteractive({ useHandCursor: true })
       .on('pointerdown', () => {
         if (!this.selected) return;
-        GameState.destination = this.selected;
-        GameState.phase = 'approach';
+        GameState.navigate(this.selected);
         GameState.addLog(`胞子放出：${DESTINATIONS.find(d => d.key === this.selected).label} へ`);
         this.scene.start('ApproachScene');
       });
