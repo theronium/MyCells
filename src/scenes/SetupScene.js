@@ -21,9 +21,10 @@ export class SetupScene extends Phaser.Scene {
     this.createPresets(width);
     this.createStrainPanel();
     this.createEnvironmentPanel(width);
+    this.createBankRow(width);
     this.createBottomPanel(width, height);
 
-    this.helpText = this.add.text(20, height - 80, '', {
+    this.helpText = this.add.text(20, height - 68, '', {
       fontSize: '11px', color: '#889988', fontFamily: 'monospace',
       wordWrap: { width: width - 40 }
     });
@@ -159,6 +160,42 @@ export class SetupScene extends Phaser.Scene {
     });
   }
 
+  createBankRow(width) {
+    const bank = GameState.strainBank;
+    this.bankBtns = {};
+    if (bank.length === 0) return;
+
+    this.add.text(20, 430, '逆クロノスフィア:', {
+      fontSize: '10px', color: '#446644', fontFamily: 'monospace'
+    });
+    bank.forEach((strain, i) => {
+      const x = 118 + i * 140;
+      if (x > width - 80) return;
+      const btn = this.add.text(x, 428, `○ ${strain.label}`, {
+        fontSize: '11px', color: '#668866', fontFamily: 'monospace',
+        backgroundColor: '#081808', padding: { x: 5, y: 3 }
+      }).setInteractive({ useHandCursor: true })
+        .on('pointerover', () => this.helpText.setText(strain.desc))
+        .on('pointerout',  () => this.helpText.setText(''))
+        .on('pointerdown', () => this.toggleBankStrain(strain, btn));
+      this.bankBtns[strain.key] = btn;
+    });
+  }
+
+  toggleBankStrain(strain, btn) {
+    const cur = this.selectedStrains[strain.key] || 0;
+    if (cur > 0) {
+      this.selectedStrains[strain.key] = 0;
+      btn.setText(`○ ${strain.label}`).setColor('#668866').setBackgroundColor('#081808');
+    } else {
+      this.selectedStrains[strain.key] = 100;
+      btn.setText(`✓ ${strain.label} ×100`).setColor('#88ffcc').setBackgroundColor('#0a2a1a');
+    }
+    const total = Object.values(this.selectedStrains).reduce((s, v) => s + v, 0);
+    this.totalText.setText(`合計個体数: ${total}`);
+    this.updateConfirmBtn();
+  }
+
   createBottomPanel(width, height) {
     this.confirmBtn = this.add.text(width / 2, height - 40, '▶ 投入確定', {
       fontSize: '16px', color: '#888888', fontFamily: 'monospace',
@@ -177,8 +214,14 @@ export class SetupScene extends Phaser.Scene {
   }
 
   applyPreset(preset) {
-    // 株をリセット
+    // 株をリセット（バンク株も含む）
     BASE_STRAINS.forEach(s => { this.selectedStrains[s.key] = 0; });
+    GameState.strainBank.forEach(bs => {
+      this.selectedStrains[bs.key] = 0;
+      if (this.bankBtns?.[bs.key]) {
+        this.bankBtns[bs.key].setText(`○ ${bs.label}`).setColor('#668866').setBackgroundColor('#081808');
+      }
+    });
     preset.strains.forEach(ps => { this.selectedStrains[ps.key] = ps.population; });
     BASE_STRAINS.forEach(s => {
       this.strainRows[s.key].count.setText(String(this.selectedStrains[s.key] || 0).padStart(4, ' '));
@@ -261,6 +304,12 @@ export class SetupScene extends Phaser.Scene {
     const strains = BASE_STRAINS
       .filter(s => (this.selectedStrains[s.key] || 0) > 0)
       .map(s => ({ key: s.key, label: s.label, population: this.selectedStrains[s.key] }));
+
+    // バンク済み株を追加
+    GameState.strainBank.forEach(bs => {
+      const pop = this.selectedStrains[bs.key] || 0;
+      if (pop > 0) strains.push({ key: bs.key, label: bs.label, population: pop });
+    });
 
     GameState.setup.strains = strains;
     GameState.setup.resourceType = this.selectedResource;

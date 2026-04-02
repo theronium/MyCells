@@ -9,6 +9,7 @@ import { GameState }     from './core/GameState.js';
 
 // 永続データのロード
 GameState.loadDiscovered();
+GameState.loadStrainBank();
 
 new Phaser.Game({
   type: Phaser.AUTO,

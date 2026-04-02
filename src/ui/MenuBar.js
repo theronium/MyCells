@@ -1,6 +1,7 @@
-import { CodexPanel }   from './CodexPanel.js';
-import { HintPanel }    from './HintPanel.js';
-import { HistoryPanel } from './HistoryPanel.js';
+import { CodexPanel }        from './CodexPanel.js';
+import { HintPanel }         from './HintPanel.js';
+import { HistoryPanel }      from './HistoryPanel.js';
+import { LandedBodiesPanel } from './LandedBodiesPanel.js';
 
 /**
  * 全Sceneに共通のメニューバーを追加するユーティリティ。
@@ -19,7 +20,12 @@ export function attachMenuBar(scene) {
 
   historyBtn.on('pointerover', () => historyBtn.setColor('#aaccff'))
             .on('pointerout',  () => historyBtn.setColor('#88aacc'))
-            .on('pointerdown', () => { historyPanel.toggle(); panel.hide(); hint.panel.setVisible(false); });
+            .on('pointerdown', () => {
+              historyPanel.toggle();
+              panel.hide();
+              landedPanel.hide();
+              hint.panel.setVisible(false);
+            });
 
   // 図鑑ボタン
   const codexBtn = scene.add.text(width - 82, 8, '📖 図鑑', {
@@ -31,7 +37,29 @@ export function attachMenuBar(scene) {
 
   codexBtn.on('pointerover', () => codexBtn.setColor('#aaffcc'))
           .on('pointerout',  () => codexBtn.setColor('#88bbaa'))
-          .on('pointerdown', () => { panel.toggle(); historyPanel.hide(); hint.panel.setVisible(false); });
+          .on('pointerdown', () => {
+            panel.toggle();
+            historyPanel.hide();
+            landedPanel.hide();
+            hint.panel.setVisible(false);
+          });
+
+  // 定着天体ボタン
+  const landedBtn = scene.add.text(width - 152, 8, '🌍 天体', {
+    fontSize: '12px', color: '#88ccaa', fontFamily: 'monospace',
+    backgroundColor: '#0d1f14', padding: { x: 8, y: 4 }
+  }).setOrigin(1, 0).setDepth(99).setInteractive({ useHandCursor: true });
+
+  const landedPanel = new LandedBodiesPanel(scene);
+
+  landedBtn.on('pointerover', () => landedBtn.setColor('#aaffcc'))
+           .on('pointerout',  () => landedBtn.setColor('#88ccaa'))
+           .on('pointerdown', () => {
+             landedPanel.toggle();
+             historyPanel.hide();
+             panel.hide();
+             hint.panel.setVisible(false);
+           });
 
   // ヒントパネル
   const hint = new HintPanel(scene);
@@ -43,5 +71,5 @@ export function attachMenuBar(scene) {
     loop: true,
   });
 
-  return { codexBtn, panel, hint, historyBtn, historyPanel };
+  return { codexBtn, panel, hint, historyBtn, historyPanel, landedBtn, landedPanel };
 }

@@ -121,12 +121,31 @@ export class SurfaceScene extends Phaser.Scene {
       lineSpacing: 4, wordWrap: { width: 215 }
     });
 
+    // 時間倍率（天体表面）
+    this.surfTimeRate = GameState.setup.timeRate;
+    this.add.text(width - 230, 320, '時間倍率', { fontSize: '11px', color: '#667788', fontFamily: 'monospace' });
+    this.surfTimeBtns = {};
+    [1, 10, 100].forEach((rate, i) => {
+      const btn = this.add.text(width - 230 + i * 68, 336, `×${rate}`, {
+        fontSize: '12px', color: '#ffffff', fontFamily: 'monospace',
+        backgroundColor: rate === this.surfTimeRate ? '#225544' : '#112233',
+        padding: { x: 8, y: 4 }
+      }).setInteractive({ useHandCursor: true }).on('pointerdown', () => {
+        this.surfTimeRate = rate;
+        this.simTimer.delay = Math.max(100, 800 / Math.sqrt(rate));
+        Object.entries(this.surfTimeBtns).forEach(([r, b]) =>
+          b.setBackgroundColor(Number(r) === rate ? '#225544' : '#112233'));
+      });
+      this.surfTimeBtns[rate] = btn;
+    });
+
     // ボタン
     this.add.text(width / 2, height - 55, '↩ スフィアに再収容', {
       fontSize: '12px', color: '#aaaaaa', fontFamily: 'monospace',
       backgroundColor: '#222222', padding: { x: 12, y: 6 }
     }).setOrigin(0.5).setInteractive({ useHandCursor: true })
       .on('pointerdown', () => {
+        GameState.recordLanding();
         GameState.addLog('天体表面から一部をスフィアに再収容');
         this.simTimer.remove();
         this.scene.start('SphereScene');
@@ -137,14 +156,16 @@ export class SurfaceScene extends Phaser.Scene {
       backgroundColor: '#223311', padding: { x: 14, y: 7 }
     }).setOrigin(0.5).setInteractive({ useHandCursor: true })
       .on('pointerdown', () => {
+        GameState.recordLanding();
         GameState.addLog('次の天体へ：胞子放出フェーズへ');
         this.simTimer.remove();
         this.scene.start('ReleaseScene');
       });
 
     // シミュレーションタイマー
+    const initDelay = Math.max(100, 800 / Math.sqrt(this.surfTimeRate));
     this.simTimer = this.time.addEvent({
-      delay: 800,
+      delay: initDelay,
       callback: () => {
         const result = stepGeneration();
         this.updateDisplay();

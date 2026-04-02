@@ -44,6 +44,12 @@ export const GameState = {
   // 投入履歴
   history: [],
 
+  // 逆クロノスフィア — 時間経過なし保存槽
+  strainBank: [],
+
+  // 定着天体記録
+  landedBodies: [],
+
   // 図鑑：発見済み進化種 { [id]: { generation, year, environment } }
   discovered: {},
 
@@ -133,6 +139,43 @@ export const GameState = {
       log: this.log.slice(0, 20),
     });
     if (this.history.length > 10) this.history.pop();
+  },
+
+  // ── ストレインバンク ──────────────────────────────
+  addToStrainBank(entry) {
+    if (this.strainBank.some(s => s.id === entry.id)) return false;
+    this.strainBank.push(entry);
+    this.saveStrainBank();
+    return true;
+  },
+
+  removeFromStrainBank(id) {
+    this.strainBank = this.strainBank.filter(s => s.id !== id);
+    this.saveStrainBank();
+  },
+
+  saveStrainBank() {
+    try { localStorage.setItem('mycells_strain_bank', JSON.stringify(this.strainBank)); } catch(e) {}
+  },
+
+  loadStrainBank() {
+    try {
+      const raw = localStorage.getItem('mycells_strain_bank');
+      if (raw) this.strainBank = JSON.parse(raw);
+    } catch(e) {}
+  },
+
+  // ── 定着天体記録 ──────────────────────────────────
+  recordLanding() {
+    if (!this.destination) return;
+    this.landedBodies.push({
+      destination: this.destination,
+      generation: this.colony.generation,
+      year: this.colony.year,
+      population: this.colony.totalPopulation,
+      energy: this.colony.energy,
+      evolvedSpecies: [...this.colony.evolvedSpecies],
+    });
   },
 
   resetSetup() {
