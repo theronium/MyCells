@@ -163,11 +163,13 @@ function checkColonyTraits() {
         if (!prev.has(trait.id)) {
           GameState.addLog(`✨ 群特性発動：${trait.nameJa}`);
         }
-        // 毎世代効果を適用
-        const e = trait.effect;
-        if (e.energyBonus)     c.energy         = Math.min(200, c.energy         + e.energyBonus);
-        if (e.sporeDurability) c.sporeDurability = Math.min(1.0, c.sporeDurability + e.sporeDurability);
-        if (e.networkDensity)  c.networkDensity  = Math.min(1.0, c.networkDensity  + e.networkDensity);
+        // perTurn: 条件を満たしている間、毎世代効果を適用
+        if (trait.effectType === 'perTurn') {
+          const e = trait.effect;
+          if (e.energyBonus)     c.energy         = Math.min(200, c.energy         + e.energyBonus);
+          if (e.sporeDurability) c.sporeDurability = Math.min(1.0, c.sporeDurability + e.sporeDurability);
+          if (e.networkDensity)  c.networkDensity  = Math.min(1.0, c.networkDensity  + e.networkDensity);
+        }
       }
     } catch (err) { /* 条件エラーはスキップ */ }
   }

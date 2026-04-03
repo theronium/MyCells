@@ -1,7 +1,7 @@
 import { attachMenuBar } from '../ui/MenuBar.js';
 import Phaser from 'phaser';
 import { GameState } from '../core/GameState.js';
-import { stepGeneration } from '../core/Simulation.js';
+import { startSimLoop } from '../core/SimLoop.js';
 
 const DEST_LABELS = {
   lagrange:  'ラグランジュポイント',
@@ -164,19 +164,9 @@ export class SurfaceScene extends Phaser.Scene {
 
     // シミュレーションタイマー
     const initDelay = Math.max(100, 800 / Math.sqrt(this.surfTimeRate));
-    this.simTimer = this.time.addEvent({
-      delay: initDelay,
-      callback: () => {
-        const result = stepGeneration();
-        this.updateDisplay();
-        this.refreshActionBtns();
-        if (result === 'collapse' || result === 'end') {
-          this.simTimer.remove();
-          GameState.saveHistory(result);
-          this.time.delayedCall(1500, () => this.scene.start('GameOverScene'));
-        }
-      },
-      loop: true,
+    this.simTimer = startSimLoop(this, initDelay, () => {
+      this.updateDisplay();
+      this.refreshActionBtns();
     });
 
     this.updateDisplay();

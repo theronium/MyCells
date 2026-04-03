@@ -1,7 +1,7 @@
 import { attachMenuBar } from '../ui/MenuBar.js';
 import Phaser from 'phaser';
 import { GameState, RESOURCE_LABELS } from '../core/GameState.js';
-import { stepGeneration } from '../core/Simulation.js';
+import { startSimLoop } from '../core/SimLoop.js';
 
 export class SphereScene extends Phaser.Scene {
   constructor() { super('SphereScene'); }
@@ -91,19 +91,7 @@ export class SphereScene extends Phaser.Scene {
 
     // シミュレーションタイマー
     const initDelay = Math.max(80, 800 / Math.sqrt(GameState.setup.timeRate));
-    this.simTimer = this.time.addEvent({
-      delay: initDelay,
-      callback: () => {
-        const result = stepGeneration();
-        this.updateDisplay();
-        if (result === 'collapse' || result === 'end') {
-          this.simTimer.remove();
-          GameState.saveHistory(result);
-          this.time.delayedCall(1500, () => this.scene.start('GameOverScene'));
-        }
-      },
-      loop: true,
-    });
+    this.simTimer = startSimLoop(this, initDelay, () => this.updateDisplay());
 
     this.updateDisplay();
     attachMenuBar(this);
