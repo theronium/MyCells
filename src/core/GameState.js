@@ -142,9 +142,16 @@ export const GameState = {
       finalYear: this.colony.year,
       finalEnergy: this.colony.energy,
       evolvedSpecies: [...this.colony.evolvedSpecies],
+      organs: [...this.colony.organs],
       log: this.log.slice(0, 20),
     });
     if (this.history.length > 10) this.history.pop();
+  },
+
+  // ── 起動時永続化復元 ──────────────────────────────
+  bootstrapPersistentState() {
+    this.loadDiscovered();
+    this.loadStrainBank();
   },
 
   // ── ストレインバンク ──────────────────────────────
@@ -181,6 +188,7 @@ export const GameState = {
       population: this.colony.totalPopulation,
       energy: this.colony.energy,
       evolvedSpecies: [...this.colony.evolvedSpecies],
+      organs: [...this.colony.organs],
     });
   },
 

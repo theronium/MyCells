@@ -7,9 +7,8 @@ import { SurfaceScene }  from './scenes/SurfaceScene.js';
 import { GameOverScene } from './scenes/GameOverScene.js';
 import { GameState }     from './core/GameState.js';
 
-// 永続データのロード
-GameState.loadDiscovered();
-GameState.loadStrainBank();
+// 永続データのロード（起動時に一度だけ復元）
+GameState.bootstrapPersistentState();
 
 new Phaser.Game({
   type: Phaser.AUTO,
