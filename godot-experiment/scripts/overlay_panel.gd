@@ -21,6 +21,7 @@ func _clear_content() -> void:
 func _add_label(text: String, wrap: bool = false) -> Label:
 	var label := Label.new()
 	label.text = text
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if wrap:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD
 	content.add_child(label)

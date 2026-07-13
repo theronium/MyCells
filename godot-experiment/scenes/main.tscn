@@ -232,7 +232,9 @@ text = "閉じる"
 [node name="ScrollContainer" type="ScrollContainer" parent="Overlay/Margin/VBox"]
 layout_mode = 2
 size_flags_vertical = 3
+horizontal_scroll_mode = 0
 
 [node name="Content" type="VBoxContainer" parent="Overlay/Margin/VBox/ScrollContainer"]
 layout_mode = 2
+size_flags_horizontal = 3
 theme_override_constants/separation = 8
