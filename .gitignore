@@ -2,3 +2,7 @@ node_modules/
 dist/
 *.log
 .env
+
+# Godot
+godot-experiment/.godot/
+godot-experiment/export_presets.cfg
