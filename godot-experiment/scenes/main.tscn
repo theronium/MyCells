@@ -1,4 +1,4 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://scenes/main.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/orbit_map.gd" id="2"]
@@ -6,6 +6,18 @@
 [ext_resource type="Script" path="res://scripts/detail_panel.gd" id="4"]
 [ext_resource type="Script" path="res://scripts/stage.gd" id="5"]
 [ext_resource type="Script" path="res://scripts/overlay_panel.gd" id="6"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_detail_panel"]
+bg_color = Color(0.051, 0.055, 0.122, 0.82)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.561, 0.545, 0.659, 0.35)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -49,6 +61,21 @@ vertical_alignment = 1
 [node name="Spacer" type="Control" parent="VBoxRoot/HUD/HBox"]
 layout_mode = 2
 size_flags_horizontal = 3
+
+[node name="EuLabel" type="Label" parent="VBoxRoot/HUD/HBox"]
+layout_mode = 2
+text = "EU: 0"
+vertical_alignment = 1
+
+[node name="MetalLabel" type="Label" parent="VBoxRoot/HUD/HBox"]
+layout_mode = 2
+text = "金属: 0"
+vertical_alignment = 1
+
+[node name="RareMetalLabel" type="Label" parent="VBoxRoot/HUD/HBox"]
+layout_mode = 2
+text = "レア: 0"
+vertical_alignment = 1
 
 [node name="MonthLabel" type="Label" parent="VBoxRoot/HUD/HBox"]
 layout_mode = 2
@@ -123,22 +150,17 @@ layout_mode = 2
 visible = false
 text = "← 太陽系マップへ戻る"
 
-[node name="Body" type="HBoxContainer" parent="VBoxRoot"]
-layout_mode = 2
-size_flags_vertical = 3
-mouse_filter = 2
-
-[node name="Stage" type="Control" parent="VBoxRoot/Body"]
+[node name="Stage" type="Control" parent="VBoxRoot"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 mouse_filter = 2
 script = ExtResource("5")
 
-[node name="OrbitMap" type="Node2D" parent="VBoxRoot/Body/Stage"]
+[node name="OrbitMap" type="Node2D" parent="VBoxRoot/Stage"]
 script = ExtResource("2")
 
-[node name="LabelsLayer" type="Control" parent="VBoxRoot/Body/Stage"]
+[node name="LabelsLayer" type="Control" parent="VBoxRoot/Stage"]
 layout_mode = 1
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -148,48 +170,84 @@ mouse_filter = 2
 script = ExtResource("3")
 orbit_map_path = NodePath("../OrbitMap")
 
-[node name="DetailPanel" type="PanelContainer" parent="VBoxRoot/Body"]
-custom_minimum_size = Vector2(280, 0)
-layout_mode = 2
+[node name="DetailPanel" type="PanelContainer" parent="."]
+layout_mode = 1
+anchor_left = 1.0
+anchor_top = 0.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -356.0
+offset_top = 100.0
+offset_right = -16.0
+offset_bottom = -16.0
+grow_horizontal = 0
+clip_contents = true
+theme_override_styles/panel = SubResource("StyleBoxFlat_detail_panel")
 script = ExtResource("4")
 
-[node name="Margin" type="MarginContainer" parent="VBoxRoot/Body/DetailPanel"]
+[node name="Margin" type="MarginContainer" parent="DetailPanel"]
 layout_mode = 2
 theme_override_constants/margin_left = 16
 theme_override_constants/margin_top = 16
 theme_override_constants/margin_right = 16
 theme_override_constants/margin_bottom = 16
 
-[node name="VBox" type="VBoxContainer" parent="VBoxRoot/Body/DetailPanel/Margin"]
+[node name="ScrollContainer" type="ScrollContainer" parent="DetailPanel/Margin"]
 layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="VBox" type="VBoxContainer" parent="DetailPanel/Margin/ScrollContainer"]
+layout_mode = 2
+size_flags_horizontal = 3
 theme_override_constants/separation = 10
 
-[node name="Title" type="Label" parent="VBoxRoot/Body/DetailPanel/Margin/VBox"]
+[node name="Header" type="HBoxContainer" parent="DetailPanel/Margin/ScrollContainer/VBox"]
 layout_mode = 2
+
+[node name="Title" type="Label" parent="DetailPanel/Margin/ScrollContainer/VBox/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
 text = "天体を選択してください"
 theme_override_font_sizes/font_size = 18
 
-[node name="Status" type="Label" parent="VBoxRoot/Body/DetailPanel/Margin/VBox"]
+[node name="CloseButton" type="Button" parent="DetailPanel/Margin/ScrollContainer/VBox/Header"]
+layout_mode = 2
+text = "✕"
+
+[node name="Status" type="Label" parent="DetailPanel/Margin/ScrollContainer/VBox"]
 layout_mode = 2
 
-[node name="EU" type="Label" parent="VBoxRoot/Body/DetailPanel/Margin/VBox"]
+[node name="EU" type="Label" parent="DetailPanel/Margin/ScrollContainer/VBox"]
 layout_mode = 2
 
-[node name="Info" type="Label" parent="VBoxRoot/Body/DetailPanel/Margin/VBox"]
+[node name="Resources" type="Label" parent="DetailPanel/Margin/ScrollContainer/VBox"]
+layout_mode = 2
+
+[node name="Info" type="Label" parent="DetailPanel/Margin/ScrollContainer/VBox"]
 layout_mode = 2
 autowrap_mode = 3
 
-[node name="Action" type="LinkButton" parent="VBoxRoot/Body/DetailPanel/Margin/VBox"]
+[node name="EnvSection" type="VBoxContainer" parent="DetailPanel/Margin/ScrollContainer/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 2
+visible = false
+
+[node name="TerraformSection" type="VBoxContainer" parent="DetailPanel/Margin/ScrollContainer/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 2
+visible = false
+
+[node name="Action" type="LinkButton" parent="DetailPanel/Margin/ScrollContainer/VBox"]
 layout_mode = 2
 visible = false
 underline_mode = 1
 
-[node name="DiscoveredList" type="VBoxContainer" parent="VBoxRoot/Body/DetailPanel/Margin/VBox"]
+[node name="DiscoveredList" type="VBoxContainer" parent="DetailPanel/Margin/ScrollContainer/VBox"]
 layout_mode = 2
 theme_override_constants/separation = 6
 visible = false
 
-[node name="MoonsList" type="VBoxContainer" parent="VBoxRoot/Body/DetailPanel/Margin/VBox"]
+[node name="MoonsList" type="VBoxContainer" parent="DetailPanel/Margin/ScrollContainer/VBox"]
 layout_mode = 2
 theme_override_constants/separation = 6
 visible = false

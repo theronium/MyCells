@@ -13,6 +13,8 @@ var purpose: String = ""       # 改/採/ガ/中/住/音 の一文字（Bodies.P
 var has_deficit: bool = false  # EU収支マイナス（居住状況・用途とは独立した第3レイヤー）
 var has_moons: bool = false    # 衛星あり
 var unexplored: bool = false   # 未調査（❓を表示。居住状況の淡色とあわせて使う）
+var surveyed: bool = false     # 調査済・未定着（🔍を表示。未調査❓/用途バッジが無い場合のみ）
+var is_trojan: bool = false    # トロヤ群ドット（orbit_map.gdが破線判定を再計算する際に参照）
 
 const WARN := Color(0.867, 0.416, 0.271)
 const MYCO := Color(0.290, 0.671, 0.620)
@@ -45,6 +47,9 @@ func _draw() -> void:
 		var badge_center := Vector2(-r - 5, -r - 5)
 		draw_rect(Rect2(badge_center - Vector2(7, 7), Vector2(14, 14)), VOID_2, true)
 		draw_string(font, badge_center + Vector2(-6, 5), emoji, HORIZONTAL_ALIGNMENT_CENTER, -1, 12)
+	elif surveyed:
+		# ❓と同じ位置に🔍を出す。「未調査→調査中(破線)→調査済(🔍)→定着済(用途バッジ)」の段階を表す
+		draw_string(font, Vector2(-7, 5), Bodies.SURVEYED_EMOJI, HORIZONTAL_ALIGNMENT_CENTER, -1, 13)
 
 	if has_moons:
 		var moon_center := Vector2(r + 3, -r - 3)
@@ -58,9 +63,10 @@ func set_selected(value: bool) -> void:
 	selected = value
 	queue_redraw()
 
-func set_badges(p_purpose: String, p_deficit: bool, p_has_moons: bool, p_unexplored: bool) -> void:
+func set_badges(p_purpose: String, p_deficit: bool, p_has_moons: bool, p_unexplored: bool, p_surveyed: bool = false) -> void:
 	purpose = p_purpose
 	has_deficit = p_deficit
 	has_moons = p_has_moons
 	unexplored = p_unexplored
+	surveyed = p_surveyed
 	queue_redraw()

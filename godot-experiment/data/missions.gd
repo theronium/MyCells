@@ -3,17 +3,25 @@ extends Node
 ## gameloop.md「小天体・トロヤ群での調査フロー」+ ②スフィア放出 相当。
 ## 標準速度: 基本10日 + 地球との軌道月差×2日。FTL(系内高速航行)は将来、研究ツリー解放で短縮予定。
 
-signal mission_completed(target_id: String, kind: String, species_key: String)
+signal mission_completed(target_id: String, kind: String, species_keys: Array)
 signal missions_changed()
 
 const EARTH_ORBIT_MONTHS := 12.0
 const BASE_DAYS := 10.0
 const DAYS_PER_MONTH_DIFF := 2.0
 const SURVEY_COST := 300.0
-const DISPATCH_COST := 800.0
+const DISPATCH_COST := 800.0  # 1株あたり。複数選択時は選んだ株数に比例する
 
-var active: Array = []  # [{uid, target_id, target_name, kind, species_key, days_left, total_days}]
+var active: Array = []  # [{uid, target_id, target_name, kind, species_keys, species_labels, days_left, total_days}]
 var _next_uid: int = 0
+
+## targetを行き先とする進行中ミッションを1件返す（無ければnull）。
+## detail_panel.gd・orbit_map.gd・labels_layer.gdが同じロジックを共有するための窓口。
+func find_active(target_id: String):
+	for m in active:
+		if m.target_id == target_id:
+			return m
+	return null
 
 func calc_travel_days(target_orbit_months: float) -> int:
 	var diff: float = abs(target_orbit_months - EARTH_ORBIT_MONTHS)
@@ -25,19 +33,23 @@ func start_survey(body: Dictionary) -> bool:
 	var days := calc_travel_days(Bodies.get_orbit_months(body))
 	active.append({
 		"uid": _next_uid, "target_id": body.id, "target_name": body.name, "kind": "survey",
-		"species_key": "", "days_left": days, "total_days": days,
+		"species_keys": [], "species_labels": [], "days_left": days, "total_days": days,
 	})
 	_next_uid += 1
 	missions_changed.emit()
 	return true
 
-func start_dispatch(body: Dictionary, species_key: String, species_label: String) -> bool:
-	if not Economy.spend(DISPATCH_COST):
+## 複数株を1つの胞子に封入して同時に送る（mechanics.md「胞子の封入ルール」）。
+## コストは選んだ株数に比例（DISPATCH_COST × 株数）。
+func start_dispatch(body: Dictionary, species_keys: Array, species_labels: Array) -> bool:
+	if species_keys.is_empty():
+		return false
+	if not Economy.spend(DISPATCH_COST * species_keys.size()):
 		return false
 	var days := calc_travel_days(Bodies.get_orbit_months(body))
 	active.append({
 		"uid": _next_uid, "target_id": body.id, "target_name": body.name, "kind": "dispatch",
-		"species_key": species_key, "species_label": species_label,
+		"species_keys": species_keys, "species_labels": species_labels,
 		"days_left": days, "total_days": days,
 	})
 	_next_uid += 1
@@ -55,6 +67,6 @@ func tick_day() -> void:
 			remaining.append(m)
 	active = remaining
 	for m in completed:
-		mission_completed.emit(m.target_id, m.kind, m.get("species_key", ""))
+		mission_completed.emit(m.target_id, m.kind, m.get("species_keys", []))
 	if completed.size() > 0:
 		missions_changed.emit()

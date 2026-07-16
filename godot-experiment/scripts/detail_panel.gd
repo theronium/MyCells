@@ -9,16 +9,21 @@ signal request_survey(body: Dictionary)
 signal request_dispatch(body: Dictionary)
 signal request_moon_view(planet_id: String)
 
-@onready var title_label: Label = $Margin/VBox/Title
-@onready var status_label: Label = $Margin/VBox/Status
-@onready var eu_label: Label = $Margin/VBox/EU
-@onready var info_label: Label = $Margin/VBox/Info
-@onready var action_button: LinkButton = $Margin/VBox/Action
-@onready var discovered_list: VBoxContainer = $Margin/VBox/DiscoveredList
-@onready var moons_list: VBoxContainer = $Margin/VBox/MoonsList
+@onready var title_label: Label = $Margin/ScrollContainer/VBox/Header/Title
+@onready var close_button: Button = $Margin/ScrollContainer/VBox/Header/CloseButton
+@onready var status_label: Label = $Margin/ScrollContainer/VBox/Status
+@onready var eu_label: Label = $Margin/ScrollContainer/VBox/EU
+@onready var resources_label: Label = $Margin/ScrollContainer/VBox/Resources
+@onready var info_label: Label = $Margin/ScrollContainer/VBox/Info
+@onready var env_section: VBoxContainer = $Margin/ScrollContainer/VBox/EnvSection
+@onready var terraform_section: VBoxContainer = $Margin/ScrollContainer/VBox/TerraformSection
+@onready var action_button: LinkButton = $Margin/ScrollContainer/VBox/Action
+@onready var discovered_list: VBoxContainer = $Margin/ScrollContainer/VBox/DiscoveredList
+@onready var moons_list: VBoxContainer = $Margin/ScrollContainer/VBox/MoonsList
 
 func _ready() -> void:
 	UiStyle.style_link(action_button)
+	close_button.pressed.connect(func(): visible = false)
 
 const STATUS_TEXT := {
 	"healthy": "定常稼働",
@@ -28,7 +33,6 @@ const STATUS_TEXT := {
 	"uncolonized": "未到達",
 	"info": "情報",
 }
-const COLONIZED_STATUSES := ["healthy", "warning", "origin"]
 
 var _current_body: Dictionary = {}
 
@@ -42,18 +46,26 @@ func show_body(body: Dictionary) -> void:
 	else:
 		var sign_str := "+" if body.eu >= 0 else ""
 		eu_label.text = "EU収支：%s%d/月" % [sign_str, body.eu]
+	_update_resources_label(body)
 	info_label.text = body.info
 
+	_update_env_section(body)
+	_update_terraform_section(body)
 	_update_action_button(body)
 	_render_list(discovered_list, body.get("discovered", []) if Bodies.is_swarm(body.id) else [],
 		"発見済み天体（%d件）")
 	_update_moon_view_button(body)
 
 func _active_mission_for(id: String):
-	for m in Missions.active:
-		if m.target_id == id:
-			return m
-	return null
+	return Missions.find_active(id)
+
+## 金属・レアメタルはEUとは独立した資源（Colonies.monthly_tick()がbody.metal/rare_metalに書き込む）。
+func _update_resources_label(body: Dictionary) -> void:
+	if not body.has("metal") and not body.has("rare_metal"):
+		resources_label.visible = false
+		return
+	resources_label.visible = true
+	resources_label.text = "資源：金属+%d・レア+%d／月" % [int(body.get("metal", 0)), int(body.get("rare_metal", 0))]
 
 func _update_action_button(body: Dictionary) -> void:
 	var mission = _active_mission_for(body.id)
@@ -84,14 +96,115 @@ func _update_action_button(body: Dictionary) -> void:
 		]
 		action_button.visible = true
 		_bind_action(request_survey)
-	elif not COLONIZED_STATUSES.has(body.status):
-		action_button.text = "菌を送る（%d EU・%d日）" % [
+	elif not Bodies.COLONIZED_STATUSES.has(body.status):
+		action_button.text = "菌を送る（1株あたり%d EU・%d日）" % [
 			int(Missions.DISPATCH_COST), Missions.calc_travel_days(Bodies.get_orbit_months(body))
 		]
 		action_button.visible = true
 		_bind_action(request_dispatch)
 	else:
 		action_button.visible = false
+
+const AXIS_ORDER := ["temp", "pressure", "gravity", "radiation", "acid"]
+
+## design/species.md「適合率が生産・増殖に与える影響」の表を、コロニーテーブルの列に収まる
+## 短い表記にしたもの。
+func _production_tier_text(compat: float) -> String:
+	if compat >= 0.8: return "通常"
+	if compat >= 0.5: return "-30%"
+	if compat >= 0.2: return "-70%"
+	return "壊滅"
+
+## 調査済み天体のみ、環境変数（5軸）と適合率を表示する（design/species.md「適合率の算出式」）。
+func _update_env_section(body: Dictionary) -> void:
+	_clear_container(env_section)
+	if not body.has("axes"):
+		env_section.visible = false
+		return
+
+	env_section.visible = true
+	var header := Label.new()
+	header.text = "環境"
+	header.add_theme_font_size_override("font_size", 13)
+	env_section.add_child(header)
+
+	var axes: Dictionary = body.axes
+	for axis in AXIS_ORDER:
+		if not axes.has(axis):
+			continue
+		var label := Label.new()
+		label.text = Bodies.axis_label(axis, int(axes[axis]))
+		env_section.add_child(label)
+
+	# 複数株が同居しうるため、天体単位の単一適合率ではなく株ごとの内訳をテーブルで表示する
+	# （文章の繰り返しをやめて列を揃えることで、パネル幅を圧迫しないようにする）
+	var species_status: Array = body.get("species_status", [])
+	if not species_status.is_empty():
+		var colony_header := Label.new()
+		colony_header.text = "コロニー内訳"
+		colony_header.add_theme_font_size_override("font_size", 13)
+		env_section.add_child(colony_header)
+		env_section.add_child(_build_colony_table(species_status))
+
+const COLONY_TABLE_HEADERS := ["株", "個体数", "適合率", "影響"]
+
+func _build_colony_table(species_status: Array) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.columns = COLONY_TABLE_HEADERS.size()
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 2)
+
+	for text in COLONY_TABLE_HEADERS:
+		var head := Label.new()
+		head.text = text
+		head.add_theme_font_size_override("font_size", 12)
+		head.add_theme_color_override("font_color", Color(0.561, 0.545, 0.659))
+		grid.add_child(head)
+
+	for entry in species_status:
+		var compat: float = entry.compat
+		grid.add_child(_make_cell(entry.label))
+		grid.add_child(_make_cell(str(roundi(entry.population))))
+		grid.add_child(_make_cell("%d%%" % roundi(compat * 100.0)))
+		grid.add_child(_make_cell(_production_tier_text(compat)))
+
+	return grid
+
+func _make_cell(text: String) -> Label:
+	var label := Label.new()
+	label.text = text
+	return label
+
+## purpose=="改"（テラフォーミング進行中）の天体のみ、目標変換と進捗を表示する。
+func _update_terraform_section(body: Dictionary) -> void:
+	_clear_container(terraform_section)
+	if body.get("purpose", "") != "改":
+		terraform_section.visible = false
+		return
+	var target_text: String = Bodies.terraform_target_text(body)
+	if target_text == "":
+		terraform_section.visible = false
+		return
+
+	terraform_section.visible = true
+	var header := Label.new()
+	header.text = "テラフォーミング"
+	header.add_theme_font_size_override("font_size", 13)
+	terraform_section.add_child(header)
+
+	var target_label := Label.new()
+	target_label.text = target_text
+	target_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+	terraform_section.add_child(target_label)
+
+	var progress_label := Label.new()
+	progress_label.text = "進捗：%d%%" % int(body.get("terraform_progress", 0))
+	terraform_section.add_child(progress_label)
+
+func _clear_container(container: VBoxContainer) -> void:
+	for child in container.get_children():
+		container.remove_child(child)
+		child.queue_free()
 
 func _update_moon_view_button(body: Dictionary) -> void:
 	for child in moons_list.get_children():
@@ -141,7 +254,7 @@ func _render_list(container: VBoxContainer, items: Array, header_format: String)
 			var status_label2 := Label.new()
 			status_label2.text = "移動中(残%d日)" % mission.days_left
 			row.add_child(status_label2)
-		elif COLONIZED_STATUSES.has(item.status):
+		elif Bodies.COLONIZED_STATUSES.has(item.status):
 			var done_label := Label.new()
 			done_label.text = "定着済"
 			row.add_child(done_label)

@@ -50,6 +50,7 @@ func _process(delta: float) -> void:
 
 	_day_progress += scaled_delta / BASE_DAY_DURATION
 	var new_day: int = int(_day_progress)
+	var advanced := false
 	# 高速倍率では1フレームで複数日経過しうるため、取りこぼさないよう1日ずつ処理する
 	while _last_day < new_day:
 		_last_day += 1
@@ -59,15 +60,20 @@ func _process(delta: float) -> void:
 		var month_of_year: int = month_index % MONTHS_PER_YEAR + 1
 		Missions.tick_day()
 		if day_of_month == 1:
+			Colonies.monthly_tick()
 			Economy.monthly_tick()
 		if _last_day == new_day:
 			date_changed.emit(year, month_of_year, day_of_month)
+		advanced = true
 
 	for orb in _orbiter_nodes:
 		orb.node.rotation += scaled_delta * orb.speed
 	for entry in _dots:
 		entry.dot.rotation = -entry.orbiter.rotation
 	_update_ships()
+	# 残り日数・調査中バッジなどミッション進行に伴う見た目は、日付が進んだフレームでのみ再計算する
+	if advanced:
+		_refresh_all_dot_visuals()
 	queue_redraw()
 
 ## ---- ビュー管理 ----
@@ -192,18 +198,35 @@ func _make_dot(body: Dictionary, orbiter: Node2D, local_pos: Vector2, is_trojan:
 	dot.set_script(load("res://scripts/planet_dot.gd"))
 	dot.name = "Dot_%s_%d" % [body.id, orbiter.get_child_count()]
 	dot.position = local_pos
-	dot.dot_color = Bodies.STATUS_COLOR.get(body.status, Color.GRAY)
-	dot.dashed = is_trojan or (body.status == "speculative")
+	dot.is_trojan = is_trojan
 	if is_trojan:
 		dot.dot_radius = 5.0
-	_apply_badges(dot, body)
+	_apply_dot_visual(dot, body)
 	orbiter.add_child(dot)
 	return dot
 
-func _apply_badges(dot: Node2D, body: Dictionary) -> void:
+## 色・破線・バッジをまとめて再計算する。生成時と_refresh_all_dot_visuals()の両方から呼ばれる。
+func _apply_dot_visual(dot: Node2D, body: Dictionary) -> void:
+	var mission = Missions.find_active(body.id)
+	dot.dot_color = Bodies.STATUS_COLOR.get(body.status, Color.GRAY)
+	# ミッション進行中（調査船・輸送船が移動中）は破線表示にして「未確定・進行中」を伝える
+	dot.dashed = dot.is_trojan or (body.status == "speculative") or (mission != null)
+	_apply_badges(dot, body, mission)
+
+func _refresh_all_dot_visuals() -> void:
+	for entry in _dots:
+		_apply_dot_visual(entry.dot, entry.body)
+
+func _apply_badges(dot: Node2D, body: Dictionary, mission = null) -> void:
 	var deficit: bool = body.eu != null and body.eu < 0
-	var unexplored: bool = not body.get("explored", true)
-	dot.set_badges(body.get("purpose", ""), deficit, body.get("has_moons", false), unexplored)
+	# 調査ミッションが進行中の間は「未調査❓」を出さない（既に調査に向かっているため）
+	var unexplored: bool = not body.get("explored", true) and mission == null
+	# 未調査でも／未定着でもない「調査済・未定着」だけに🔍を出す（群自体・定着済天体・
+	# has_moons=trueの集約ノード＝木星本体のような「個別には定着できない天体」は対象外）
+	var surveyed: bool = body.get("explored", true) and mission == null \
+		and not Bodies.is_swarm(body.id) and not body.get("has_moons", false) \
+		and not Bodies.COLONIZED_STATUSES.has(body.status)
+	dot.set_badges(body.get("purpose", ""), deficit, body.get("has_moons", false), unexplored, surveyed)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
@@ -273,7 +296,4 @@ func get_dots() -> Array:
 func refresh_dot(body_id: String) -> void:
 	for entry in _dots:
 		if entry.body.id == body_id:
-			entry.dot.dot_color = Bodies.STATUS_COLOR.get(entry.body.status, Color.GRAY)
-			entry.dot.dashed = (entry.body.status == "speculative")
-			_apply_badges(entry.dot, entry.body)
-			entry.dot.queue_redraw()
+			_apply_dot_visual(entry.dot, entry.body)

@@ -1,8 +1,11 @@
 extends Control
 
-@onready var orbit_map: Node2D = $VBoxRoot/Body/Stage/OrbitMap
-@onready var detail_panel: PanelContainer = $VBoxRoot/Body/DetailPanel
+@onready var orbit_map: Node2D = $VBoxRoot/Stage/OrbitMap
+@onready var detail_panel: PanelContainer = $DetailPanel
 @onready var month_label: Label = $VBoxRoot/HUD/HBox/MonthLabel
+@onready var eu_label: Label = $VBoxRoot/HUD/HBox/EuLabel
+@onready var metal_label: Label = $VBoxRoot/HUD/HBox/MetalLabel
+@onready var rare_metal_label: Label = $VBoxRoot/HUD/HBox/RareMetalLabel
 @onready var overlay = $Overlay
 
 @onready var _speed_buttons: Dictionary = {
@@ -23,6 +26,13 @@ extends Control
 
 var _pending_dispatch_body: Dictionary = {}
 
+## 詳細パネルの裏更新（refresh()）の間隔（実時間・秒）。速度倍率に関わらず一定間隔にする。
+## date_changed（シミュレーション上の1日経過）に直結させると、高速倍率時は1秒間に
+## 何十回もパネルを作り直すことになり、中のボタン/リンクがクリックのたびに差し替わって
+## 反応しなくなる（押した瞬間に古いノードが消えるため）。実時間ベースに切り離して解決する。
+const DETAIL_REFRESH_INTERVAL := 0.3
+var _detail_refresh_timer := 0.0
+
 func _ready() -> void:
 	for link in [_tech_button, _species_button, _survey_button, _economy_button, _help_button, _back_button]:
 		UiStyle.style_link(link)
@@ -31,6 +41,8 @@ func _ready() -> void:
 	orbit_map.date_changed.connect(_on_date_changed)
 	orbit_map.view_changed.connect(_on_view_changed)
 	orbit_map.select_first()
+
+	_seed_initial_colonies()
 
 	for speed_value in _speed_buttons.keys():
 		var button: Button = _speed_buttons[speed_value]
@@ -50,11 +62,43 @@ func _ready() -> void:
 
 	Missions.mission_completed.connect(_on_mission_completed)
 
+	# ステラリス風に総資源量をヘッダーへ常時表示する（収支一覧を開かなくても現状が分かるように）
+	Economy.eu_changed.connect(_on_eu_changed)
+	Economy.resources_changed.connect(_on_resources_changed)
+	_on_eu_changed(Economy.total_eu)
+	_on_resources_changed(Economy.total_metal, Economy.total_rare_metal)
+
+## 金星・エウロパは最初から運用中という設定（bodies.gdのフレーバー文参照）。
+## Colonies側は実行時状態のみでセーブされないため、起動のたびにここで復元する。
+## （この2天体はstatus=healthy/originのため詳細パネルの派遣ボタンは出ないが、
+## 実際のColonies裏付けが無いとEU等が固定フレーバー値のまま一切動かなくなってしまう）
+func _seed_initial_colonies() -> void:
+	Colonies.start_colony("venus", ["armor"], ["耐久株"])
+	Colonies.start_colony("europa", ["metabolism"], ["代謝株"])
+
+func _process(delta: float) -> void:
+	_detail_refresh_timer += delta
+	if _detail_refresh_timer >= DETAIL_REFRESH_INTERVAL:
+		_detail_refresh_timer = 0.0
+		detail_panel.refresh()
+
+func _on_eu_changed(total: float) -> void:
+	eu_label.text = "EU: %d" % int(total)
+
+func _on_resources_changed(total_metal: float, total_rare_metal: float) -> void:
+	metal_label.text = "金属: %d" % int(total_metal)
+	rare_metal_label.text = "レア: %d" % int(total_rare_metal)
+
 func _on_body_selected(body: Dictionary) -> void:
+	# 天体を新しく選び直したときだけ、閉じていたパネルを再オープンする
+	# （refresh()による日次の裏更新では閉じた状態を維持する）
+	detail_panel.visible = true
 	detail_panel.show_body(body)
 
 func _on_date_changed(year: int, month: int, day: int) -> void:
 	month_label.text = "%d年%d月%d日目" % [year, month, day]
+	# 詳細パネルの再描画は_process()側で実時間ベースに間引いて行う（DETAIL_REFRESH_INTERVAL参照）。
+	# ここではやらない（速度倍率に比例して呼ばれる頻度が跳ね上がってしまうため）。
 
 func _on_view_changed(view_label: String, is_moon_view: bool) -> void:
 	_view_label.text = view_label
@@ -78,27 +122,27 @@ func _on_request_dispatch(body: Dictionary) -> void:
 	_pending_dispatch_body = body
 	overlay.show_species_picker(body)
 
-func _on_species_picked(key: String, label: String) -> void:
+func _on_species_picked(keys: Array, labels: Array) -> void:
 	if _pending_dispatch_body.is_empty():
 		return
-	if Missions.start_dispatch(_pending_dispatch_body, key, label):
+	if Missions.start_dispatch(_pending_dispatch_body, keys, labels):
 		detail_panel.show_body(_pending_dispatch_body)
 	else:
 		print("[main] EU不足で菌を送れませんでした: ", _pending_dispatch_body.name)
 	_pending_dispatch_body = {}
 
-func _on_mission_completed(target_id: String, kind: String, species_key: String) -> void:
+func _on_mission_completed(target_id: String, kind: String, species_keys: Array) -> void:
 	if kind == "survey":
 		if Bodies.is_swarm(target_id):
 			Bodies.discover_new_body(target_id)
 		else:
 			Bodies.mark_explored(target_id)
 	elif kind == "dispatch":
-		var label: String = species_key
-		for strain in Strains.BASE_STRAINS:
-			if strain.key == species_key:
-				label = strain.label
-		Bodies.mark_colonized(target_id, label)
+		var labels: Array = []
+		for key in species_keys:
+			labels.append(Strains.find(key).get("label", key))
+		Bodies.mark_colonized(target_id, "・".join(labels))
+		Colonies.start_colony(target_id, species_keys, labels)
 
 	orbit_map.refresh_dot(target_id)
 	if detail_panel.is_relevant(target_id):

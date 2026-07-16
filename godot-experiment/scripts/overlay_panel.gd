@@ -3,7 +3,7 @@ extends PanelContainer
 ## メニューバーから開く汎用オーバーレイ。技術ツリー/菌種/調査/収支/菌種選択(派遣時)を
 ## 同じ枠組みで表示する。design/ui.md の想定する4メニュー相当（技術ツリーは未実装スタブ）。
 
-signal species_picked(key: String, label: String)
+signal species_picked(keys: Array, labels: Array)
 
 @onready var header_title: Label = $Margin/VBox/Header/HeaderTitle
 @onready var close_button: Button = $Margin/VBox/Header/CloseButton
@@ -33,8 +33,14 @@ func show_economy() -> void:
 	var m: float = Economy.monthly_income()
 	_add_label("総EU：%d" % int(Economy.total_eu))
 	_add_label("月次収支：%s%d/月" % ["+" if m >= 0 else "", int(m)])
+	_add_label("金属：%d（%s%d/月）" % [
+		int(Economy.total_metal), "+" if Economy.monthly_metal_income() >= 0 else "", int(Economy.monthly_metal_income())
+	])
+	_add_label("レアメタル：%d（%s%d/月）" % [
+		int(Economy.total_rare_metal), "+" if Economy.monthly_rare_metal_income() >= 0 else "", int(Economy.monthly_rare_metal_income())
+	])
 	content.add_child(HSeparator.new())
-	for body in Bodies.BODIES:
+	for body in Bodies.all_bodies():
 		if body.eu == null:
 			continue
 		var sign_str := "+" if body.eu >= 0 else ""
@@ -54,7 +60,7 @@ func show_survey() -> void:
 	if Missions.active.is_empty():
 		_add_label("現在、進行中のミッションはありません。")
 	for m in Missions.active:
-		var kind_label: String = "調査船" if m.kind == "survey" else "菌の輸送（%s）" % m.get("species_label", "")
+		var kind_label: String = "調査船" if m.kind == "survey" else "菌の輸送（%s）" % "・".join(m.get("species_labels", []))
 		_add_label("%s -> %s：残り%d日" % [kind_label, m.target_name, m.days_left])
 	visible = true
 
@@ -99,15 +105,59 @@ func _purpose_meaning(code: String) -> String:
 		"音": return "共鳴音源収集拠点"
 		_: return ""
 
+## design/species.md「適合率の算出式」で各株の適合率を計算し、適合率順（お勧め順）に
+## チェックボックスで並べる。複数株を選択して1回の派遣（=1つの胞子）で同時に送れる
+## （mechanics.md「胞子の封入ルール」）。コストは選んだ株数に比例するため、確認ボタンの
+## 表示をチェック状態が変わるたびに更新する。
 func show_species_picker(body: Dictionary) -> void:
-	header_title.text = "%s へ送る菌種を選択" % body.name
+	header_title.text = "%s へ送る菌種を選択（複数選択可）" % body.name
 	_clear_content()
+
+	var ranked: Array = []
 	for strain in Strains.BASE_STRAINS:
-		var button := UiStyle.make_link(strain.label)
-		button.pressed.connect(_on_species_picked.bind(strain.key, strain.label))
-		content.add_child(button)
+		var compat: float = Compat.effective_compatibility(body, strain)
+		ranked.append({"strain": strain, "compat": compat})
+	ranked.sort_custom(func(a, b): return a.compat > b.compat)
+
+	var checkboxes: Dictionary = {}  # key -> CheckBox
+	var confirm_button := Button.new()
+
+	for i in range(ranked.size()):
+		var strain: Dictionary = ranked[i].strain
+		var compat: float = ranked[i].compat
+		var suffix: String = "（おすすめ）" if i == 0 else ""
+		var check := CheckBox.new()
+		check.text = "%s -- 適合率%d%%%s" % [strain.label, roundi(compat * 100.0), suffix]
+		check.toggled.connect(func(_pressed): _update_dispatch_confirm(confirm_button, checkboxes))
+		content.add_child(check)
+		checkboxes[strain.key] = check
+
+	content.add_child(HSeparator.new())
+	confirm_button.pressed.connect(func(): _confirm_species_picked(checkboxes))
+	content.add_child(confirm_button)
+	_update_dispatch_confirm(confirm_button, checkboxes)
 	visible = true
 
-func _on_species_picked(key: String, label: String) -> void:
-	species_picked.emit(key, label)
+func _update_dispatch_confirm(button: Button, checkboxes: Dictionary) -> void:
+	var count: int = 0
+	for key in checkboxes:
+		if checkboxes[key].button_pressed:
+			count += 1
+	if count == 0:
+		button.text = "菌種を選択してください"
+		button.disabled = true
+	else:
+		button.text = "選んだ%d株を送る（%d EU）" % [count, int(Missions.DISPATCH_COST) * count]
+		button.disabled = false
+
+func _confirm_species_picked(checkboxes: Dictionary) -> void:
+	var keys: Array = []
+	var labels: Array = []
+	for strain in Strains.BASE_STRAINS:
+		if checkboxes.has(strain.key) and checkboxes[strain.key].button_pressed:
+			keys.append(strain.key)
+			labels.append(strain.label)
+	if keys.is_empty():
+		return
+	species_picked.emit(keys, labels)
 	visible = false

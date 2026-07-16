@@ -1,0 +1,50 @@
+extends Node
+
+## design/species.md「適合率の算出式」「適合率が生産・増殖に与える影響」のGDScript実装。
+## 軸別適合率 = min(100%, 耐性値 ÷ 影響値 × 100%)（影響値0の軸は計算対象から除外＝1.0扱い）
+## 総合適合率 = Π(軸別適合率)。平均ではなく掛け算にすることで弱点を放置できない設計にする。
+
+static func axis_rate(resistance: float, influence: float) -> float:
+	if influence <= 0.0:
+		return 1.0
+	return min(1.0, resistance / influence)
+
+static func total_compatibility(axes: Dictionary, resistance: Dictionary) -> float:
+	var result: float = 1.0
+	for axis in axes:
+		result *= axis_rate(float(resistance.get(axis, 0.0)), float(axes[axis]))
+	return result
+
+## species.md「適合率が生産・増殖に与える影響」の表そのまま。
+static func production_modifier(compat: float) -> float:
+	if compat >= 0.8:
+		return 1.0
+	if compat >= 0.5:
+		return 0.7
+	if compat >= 0.2:
+		return 0.3
+	return 0.05
+
+## design/species.mdには無い追加ルール：天体の組成（COMPOSITION_TYPES）が株の得意分野
+## （energy/metal/rare_metal_level）と噛み合っている場合、適合率にボーナス/ペナルティを掛ける。
+## 「向いた資源がある場所ほど定着しやすい」を、既存データだけで（新しい資源値を増やさず）表現する。
+## neutralは倍率が全て1.0（＝COMPOSITION_TYPESの「中」相当）だった場合の重み付き合計で、
+## それを基準に「得意な資源が豊富＝1.0超」「不向きな資源しかない＝1.0未満」を出す。
+static func resource_affinity(strain: Dictionary, comp_key: String) -> float:
+	var e_level: float = strain.get("energy_level", 1)
+	var m_level: float = strain.get("metal_level", 1)
+	var r_level: float = strain.get("rare_metal_level", 1)
+	var neutral: float = e_level + m_level + r_level
+	if neutral <= 0.0:
+		return 1.0
+	var weighted: float = e_level * Bodies.composition_energy_multiplier(comp_key) \
+		+ m_level * Bodies.composition_metal_multiplier(comp_key) \
+		+ r_level * Bodies.composition_rare_metal_multiplier(comp_key)
+	return clamp(weighted / neutral, 0.8, 1.25)
+
+## Colonies（実際の産出計算）とoverlay_panel（派遣前のプレビュー表示）の両方が同じ値を
+## 見るよう一本化した「実効適合率」＝軸ベースの適合率 × 資源適性ボーナス。
+static func effective_compatibility(body: Dictionary, strain: Dictionary) -> float:
+	var base: float = total_compatibility(body.get("axes", {}), strain.get("resistance", {}))
+	var bonus: float = resource_affinity(strain, body.get("composition", ""))
+	return clamp(base * bonus, 0.0, 1.0)

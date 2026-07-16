@@ -1,0 +1,85 @@
+extends Node
+
+## gameloop.md④天体表面フェーズ相当。天体1つ＝コロニー1つだが、コロニー内には複数株が
+## 同居できる（mechanics.md「胞子の封入ルール」＝1つの胞子に複数系統が封入される、に対応）。
+## design/species.md「適合率の算出式」「適合率が生産・増殖に与える影響」を使い、株ごとに
+## 適合率・個体数・エネルギー/資源産出を個別計算してから天体単位で合算する。
+## 結果はbody.eu/body.metal/body.rare_metalに書き込むため、economy.gdの既存のΣ集計は
+## フィールドを追加するだけで再利用できる。
+
+signal colony_changed(body_id: String)
+
+const INITIAL_POP := 20.0
+const POP_CAP := 1000.0
+const BASE_GROWTH_RATE := 0.08         # 月あたり、株・適合率補正前
+const BASE_ENERGY_PER_POP := 0.05      # 個体あたりEU/月、株・適合率補正前
+const BASE_METAL_PER_POP := 0.02       # 個体あたり金属/月、株・適合率補正前
+const BASE_RARE_METAL_PER_POP := 0.008 # 個体あたりレアメタル/月、株・適合率補正前
+const TERRAFORM_PROGRESS_PER_MONTH := 0.6  # mod=1.0（適合率80%以上）時の月あたり進捗%
+
+var colonies: Dictionary = {}  # body_id -> {"species": [{key, label, population}, ...]}
+
+func start_colony(body_id: String, species_keys: Array, species_labels: Array) -> void:
+	var species: Array = []
+	for i in range(species_keys.size()):
+		species.append({"key": species_keys[i], "label": species_labels[i], "population": INITIAL_POP})
+	colonies[body_id] = {"species": species}
+
+func has_colony(body_id: String) -> bool:
+	return colonies.has(body_id)
+
+func get_colony(body_id: String) -> Dictionary:
+	return colonies.get(body_id, {})
+
+func monthly_tick() -> void:
+	for body_id in colonies.keys():
+		var colony: Dictionary = colonies[body_id]
+		var body: Dictionary = Bodies.find_body(body_id)
+		if body.is_empty():
+			continue
+
+		var comp_key: String = body.get("composition", "")
+		var energy_mult: float = Bodies.composition_energy_multiplier(comp_key)
+		var metal_mult: float = Bodies.composition_metal_multiplier(comp_key)
+		var rare_metal_mult: float = Bodies.composition_rare_metal_multiplier(comp_key)
+
+		var total_energy := 0.0
+		var total_metal := 0.0
+		var total_rare_metal := 0.0
+		var total_pop := 0.0
+		var weighted_mod_sum := 0.0
+		var status: Array = []
+
+		for entry in colony.species:
+			var strain: Dictionary = Strains.find(entry.key)
+			if strain.is_empty():
+				continue
+
+			var compat: float = Compat.effective_compatibility(body, strain)
+			var mod: float = Compat.production_modifier(compat)
+
+			entry.population = min(POP_CAP, entry.population * (1.0 + BASE_GROWTH_RATE * strain.growth_level * mod))
+
+			total_energy += BASE_ENERGY_PER_POP * strain.energy_level * entry.population * mod * energy_mult
+			total_metal += BASE_METAL_PER_POP * strain.metal_level * entry.population * mod * metal_mult
+			total_rare_metal += BASE_RARE_METAL_PER_POP * strain.rare_metal_level * entry.population * mod * rare_metal_mult
+
+			total_pop += entry.population
+			weighted_mod_sum += mod * entry.population
+			status.append({"label": entry.label, "population": entry.population, "compat": compat})
+
+		body["eu"] = roundi(total_energy)
+		body["metal"] = roundi(total_metal)
+		body["rare_metal"] = roundi(total_rare_metal)
+		# 単一のbody.compatは複数株では意味が薄れるため、株ごとの内訳配列に置き換える（detail_panel.gd参照）
+		body["species_status"] = status
+
+		if body.get("purpose", "") == "改" and total_pop > 0.0:
+			var avg_mod: float = weighted_mod_sum / total_pop
+			var progress: float = float(body.get("terraform_progress", 0))
+			var new_progress: float = min(100.0, progress + TERRAFORM_PROGRESS_PER_MONTH * avg_mod)
+			body["terraform_progress"] = new_progress
+			# 進捗に応じて酸性等の軸影響値を目標値へ寄せる（例：金星の酸性を徐々に下げる）
+			Bodies.apply_terraform_progress(body, new_progress)
+
+		colony_changed.emit(body_id)
