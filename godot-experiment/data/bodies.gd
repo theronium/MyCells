@@ -74,35 +74,38 @@ const ATMOSPHERE_TARGETS := {
 ## 範囲はdesign/species.md「天体クラス別の必要軸」を数値化したもの。
 ## composition_weightsは天体の実際の性質に寄せた組成の出やすさ（M型=metal/S型=rock/C型=ice）。
 ## 合計が1.0である必要はなく、weighted_composition_key()が比率として扱う。
+## thermal_leaning："hot"＝温度influence>0は高温側（275K超）、"cold"＝低温側（275K未満）と
+## 解釈して_temp_label()が実温度を逆算する方向のヒント（気圧軸のatmosphere_typeと同じ役割）。
+## 実際の熱源（恒星距離・潮汐加熱等）を簡略化した設定であり、厳密な軌道計算ではない。
 const AXIS_CLASSES := {
 	"mercury": {
 		"temp": [60, 80], "pressure": [85, 95], "gravity": [80, 90],
-		"radiation": [60, 80], "acid": [0, 5], "atmosphere_type": "vacuum",
+		"radiation": [60, 80], "acid": [0, 5], "atmosphere_type": "vacuum", "thermal_leaning": "hot",
 		"composition_weights": {"metal": 0.6, "rock": 0.35, "ice": 0.05},  # 核が露出した金属質天体
 	},
 	"mars": {
 		"temp": [30, 50], "pressure": [70, 85], "gravity": [60, 75],
-		"radiation": [20, 35], "acid": [0, 10], "atmosphere_type": "thin_co2",
+		"radiation": [20, 35], "acid": [0, 10], "atmosphere_type": "thin_co2", "thermal_leaning": "cold",
 		"composition_weights": {"metal": 0.25, "rock": 0.6, "ice": 0.15},  # 酸化鉄岩石主体、極冠に氷
 	},
 	"jovian_inner": {
 		"temp": [40, 60], "pressure": [85, 95], "gravity": [85, 95],
-		"radiation": [90, 100], "acid": [10, 20], "atmosphere_type": "vacuum",
-		"composition_weights": {"metal": 0.35, "rock": 0.5, "ice": 0.15},  # イオ＝火山性・岩石質寄り
+		"radiation": [90, 100], "acid": [10, 20], "atmosphere_type": "vacuum", "thermal_leaning": "hot",
+		"composition_weights": {"metal": 0.35, "rock": 0.5, "ice": 0.15},  # イオ＝火山性・岩石質寄り（潮汐加熱で高温）
 	},
 	"jovian_outer": {
 		"temp": [55, 75], "pressure": [85, 95], "gravity": [85, 95],
-		"radiation": [30, 60], "acid": [0, 5], "atmosphere_type": "vacuum",
+		"radiation": [30, 60], "acid": [0, 5], "atmosphere_type": "vacuum", "thermal_leaning": "cold",
 		"composition_weights": {"metal": 0.1, "rock": 0.35, "ice": 0.55},  # ガニメデ・カリスト＝氷衛星
 	},
 	"belt": {
 		"temp": [20, 45], "pressure": [80, 95], "gravity": [80, 95],
-		"radiation": [20, 40], "acid": [0, 8], "atmosphere_type": "vacuum",
+		"radiation": [20, 40], "acid": [0, 8], "atmosphere_type": "vacuum", "thermal_leaning": "cold",
 		"composition_weights": {"metal": 0.2, "rock": 0.4, "ice": 0.4},  # S型・C型が中心、M型は少数派
 	},
 	"trojan": {
 		"temp": [15, 35], "pressure": [80, 95], "gravity": [80, 95],
-		"radiation": [15, 25], "acid": [0, 5], "atmosphere_type": "vacuum",
+		"radiation": [15, 25], "acid": [0, 5], "atmosphere_type": "vacuum", "thermal_leaning": "cold",
 		"composition_weights": {"metal": 0.05, "rock": 0.35, "ice": 0.6},  # D型・P型（炭素質）が大半
 	},
 }
@@ -128,14 +131,18 @@ static var BODIES := [
 		"status": "warning", "eu": -142, "purpose": "改", "explored": true,
 		"info": "外殻強化 第2段階・大気上層でCO2固定を継続中。テラフォーミングは長期戦のため継続コストが収入を上回っている。",
 		"axes": {"temp": 90, "pressure": 85, "gravity": 0, "radiation": 8, "acid": 80},
-		"atmosphere_type": "sulfuric", "terraform_progress": 4, "composition": "rock",
+		"atmosphere_type": "sulfuric", "thermal_leaning": "hot", "terraform_progress": 4, "composition": "rock",
 	},
 	{
 		"id": "chronos", "name": "地球圏（起点）", "orbit_radius": 150.0, "orbit_months": 12.0,
 		"status": "origin", "eu": 96, "purpose": "音", "explored": true, "has_trojans": true,
 		"info": "菌糸網は安定期。定常脈動を継続収集中。ここから胞子が各圏へ放出されている。",
-		"axes": {"temp": 5, "pressure": 5, "gravity": 0, "radiation": 7, "acid": 3},
-		"atmosphere_type": "earth_like", "composition": "rock",
+		# temp:0 ＝ species.md「ハビタブルゾーン（200〜350K、中心275K）から±75Kまでは影響値0」の
+		# 範囲内（実際の地球平均気温 約288K/15℃はこの範囲に収まる）。以前は5だったが、この式に
+		# 従うと5は「275Kから90K以上外れている」ことを意味してしまい(365K/92℃または185K/-88℃)、
+		# 起点であるはずの地球圏の気温として矛盾していたため0へ修正。
+		"axes": {"temp": 0, "pressure": 5, "gravity": 0, "radiation": 7, "acid": 3},
+		"atmosphere_type": "earth_like", "thermal_leaning": "cold", "composition": "rock",
 	},
 	{
 		"id": "mars", "name": "火星", "orbit_radius": 190.0, "orbit_months": 22.6,
@@ -158,7 +165,7 @@ static var BODIES := [
 		"has_moons": true,
 		"info": "木星本体には固体面がなく、開拓は衛星単位で進む。ガス採取はエウロパ経由。",
 		"axes": {"temp": 30, "pressure": 95, "gravity": 0, "radiation": 95, "acid": 40},
-		"atmosphere_type": "thick_toxic", "composition": "ice",
+		"atmosphere_type": "thick_toxic", "thermal_leaning": "cold", "composition": "ice",
 		"moons": [
 			{
 				"id": "io", "name": "イオ", "host_id": "jupiter",
@@ -170,7 +177,7 @@ static var BODIES := [
 				"status": "healthy", "eu": 45, "purpose": "ガ", "explored": true,
 				"info": "ガス資源採取が安定稼働。潮汐熱を利用した浮遊菌糸コロニー。",
 				"axes": {"temp": 60, "pressure": 90, "gravity": 90, "radiation": 90, "acid": 3},
-				"atmosphere_type": "vacuum", "composition": "ice",
+				"atmosphere_type": "vacuum", "thermal_leaning": "cold", "composition": "ice",
 			},
 			{
 				"id": "ganymede", "name": "ガニメデ", "host_id": "jupiter",
@@ -309,7 +316,11 @@ static func roll_axes(class_key: String) -> Dictionary:
 	for axis in ["temp", "pressure", "gravity", "radiation", "acid"]:
 		var range_arr: Array = cls[axis]
 		axes[axis] = randi_range(int(range_arr[0]), int(range_arr[1]))
-	return {"axes": axes, "atmosphere_type": cls.get("atmosphere_type", "vacuum")}
+	return {
+		"axes": axes,
+		"atmosphere_type": cls.get("atmosphere_type", "vacuum"),
+		"thermal_leaning": cls.get("thermal_leaning", "cold"),
+	}
 
 ## Dictionaryは参照型なので、BODIES/TROJAN_BODIES内の要素をconst配列のまま直接書き換えられる。
 static func mark_explored(id: String) -> void:
@@ -325,6 +336,7 @@ static func mark_explored(id: String) -> void:
 	body["composition"] = comp_key
 	body["axes"] = rolled.axes
 	body["atmosphere_type"] = rolled.atmosphere_type
+	body["thermal_leaning"] = rolled.thermal_leaning
 	body["info"] = "調査完了。%s" % composition_text(comp_key)
 
 ## 群（小惑星帯・トロヤ群）を調査すると、新しい個別天体を1つ発見する。群自体は何度でも調査できる。
@@ -343,6 +355,7 @@ static func discover_new_body(swarm_id: String) -> Dictionary:
 		"id": new_id, "name": new_id, "host_id": swarm_id,
 		"status": "uncolonized", "eu": null, "purpose": "", "explored": true,
 		"composition": comp_key, "axes": rolled.axes, "atmosphere_type": rolled.atmosphere_type,
+		"thermal_leaning": rolled.thermal_leaning,
 		"info": "新規発見天体。%s" % composition_text(comp_key),
 	}
 	if not swarm.has("discovered"):
@@ -351,20 +364,26 @@ static func discover_new_body(swarm_id: String) -> Dictionary:
 	return new_body
 
 ## design/species.md「適合率の算出式」参照テーブルに沿った、軸値0〜100→テキストラベル変換。
-static func axis_label(axis: String, value: int) -> String:
+## 温度・気圧・重力は「影響値」（0〜100、過酷さの絶対値）だけでは方向が伝わらない
+## （気圧90は真空90なのか高圧90なのか区別できない、重力90は実際には低重力を意味するが
+## 数字だけ見ると高重力に見えてしまう、温度90も高温90か低温90か分からない）ため、
+## species.mdの逆算式で℃・atm・Gの物理量に戻してから表示する。方向のヒントは
+## atmosphere_type（気圧）・thermal_leaning（温度）で別途持つ。気圧は常に地表（大気圏）
+## 基準の値——木星のようなガス惑星でも採取が行われる上層大気の値であり、内部・中心核の
+## 圧力ではない（environment.md「気圧」「大気組成」、ガス採取はシェルマイセリウム化の上層大気操作）。
+static func axis_label(axis: String, value: int, atmosphere_type: String = "", thermal_leaning: String = "") -> String:
 	match axis:
 		"temp":
-			if value < 20: return "温度：%d（穏やか）" % value
-			if value < 50: return "温度：%d（やや過酷）" % value
-			return "温度：%d（極端）" % value
+			return _temp_label(value, thermal_leaning)
 		"pressure":
-			if value < 20: return "気圧：%d（標準的）" % value
-			if value < 50: return "気圧：%d（厳しい）" % value
-			return "気圧：%d（真空/高圧が極端）" % value
+			return _pressure_label(value, atmosphere_type)
 		"gravity":
-			if value < 20: return "重力：%d（標準重力）" % value
-			if value < 50: return "重力：%d（低重力寄り）" % value
-			return "重力：%d（極低重力）" % value
+			# 影響値(重力) = clamp(0,100,(1-G/1G)×100) の逆算。値が大きいほど実際のGは低い
+			# （＝低重力が過酷、の意味。1G超の高重力は現状未定義：species.md参照）。
+			var g: float = clamp(1.0 - value / 100.0, 0.0, 1.0)
+			if value < 20: return "重力：%.2fG（標準重力）" % g
+			if value < 50: return "重力：%.2fG（低重力寄り）" % g
+			return "重力：%.2fG（極低重力）" % g
 		"radiation":
 			if value < 10: return "放射線：%d（地球圏水準）" % value
 			if value < 25: return "放射線：%d（中程度）" % value
@@ -376,6 +395,53 @@ static func axis_label(axis: String, value: int) -> String:
 			if value < 60: return "酸性：%d（ガス性・中程度）" % value
 			return "酸性：%d（強酸性）" % value
 	return "%s：%d" % [axis, value]
+
+## 影響値(気圧) = clamp(0,100, |log10(atm) − log10(1atm)| × 43) の逆算。真空側か高圧側かは
+## 影響値だけでは分からないため、atmosphere_typeで方向を決める
+## （vacuum/thin_co2＝真空寄り、thick_toxic/sulfuric＝高圧寄り）。earth_like等・方向不明な
+## 場合も数値そのものはatm換算して表示する（以前はここだけ換算せず生の影響値のまま
+## 表示されており、地球圏の気圧が他天体と表記が揃わない原因になっていた）。方向が不明な分、
+## 「真空寄り」等の文言だけ省略し、符号は真空側（atm≤1）で近似する
+## ──earth_likeは値が低く保たれる想定のため誤差は小さい。
+static func _pressure_label(value: int, atmosphere_type: String) -> String:
+	var vacuum_leaning: bool = atmosphere_type in ["vacuum", "thin_co2"]
+	var thick_leaning: bool = atmosphere_type in ["thick_toxic", "sulfuric"]
+
+	var exponent: float = value / 43.0
+	var atm: float = pow(10.0, exponent if thick_leaning else -exponent)
+	var atm_text: String
+	if atm >= 10.0:
+		atm_text = "%.1fatm" % atm
+	elif atm >= 0.01:
+		atm_text = "%.2fatm" % atm
+	else:
+		atm_text = "%.4fatm" % atm
+
+	if not vacuum_leaning and not thick_leaning:
+		if value < 20: return "気圧：%s（標準的）" % atm_text
+		if value < 50: return "気圧：%s（厳しい）" % atm_text
+		return "気圧：%s（極端）" % atm_text
+
+	var direction: String = "真空" if vacuum_leaning else "高圧"
+	if value < 20: return "気圧：%s（標準的）" % atm_text
+	if value < 50: return "気圧：%s（%s寄り・厳しい）" % [atm_text, direction]
+	return "気圧：%s（%s・極端）" % [atm_text, direction]
+
+## 影響値(温度) = clamp(0,100, (｜体感温度－275K｜－75)/3) の逆算。ハビタブルゾーン
+## （200〜350K、中心275K）から±75Kまでは影響値0に潰れるため、value==0は
+## 「200〜350Kのどこか」としか言えず具体的な℃は逆算できない（穏やかとだけ表示する）。
+## value>0はハビタブルゾーンの外にいることが確定するので、275Kからのズレを
+## thermal_leaningの方向（"hot"＝高温側／"cold"＝低温側）へ足し引きしてから℃に変換する。
+static func _temp_label(value: int, thermal_leaning: String) -> String:
+	if value <= 0:
+		return "温度：穏やか（生存に適した気温帯）"
+	var offset_k: float = 3.0 * value + 75.0
+	var kelvin: float = 275.0 + offset_k if thermal_leaning == "hot" else 275.0 - offset_k
+	var celsius_text: String = "%d℃" % roundi(kelvin - 273.15)
+	var direction: String = "高温" if thermal_leaning == "hot" else "低温"
+	if value < 20: return "温度：%s（%s寄り・やや過酷）" % [celsius_text, direction]
+	if value < 50: return "温度：%s（%s・過酷）" % [celsius_text, direction]
+	return "温度：%s（%s・極端）" % [celsius_text, direction]
 
 ## 天体のatmosphere_typeから、テラフォーミング用の「現状 → 目標」テキストを返す。
 ## 硫黄・強酸大気は固形の鉱物として地表に固定する方針（金星の既存フレーバー文・

@@ -43,15 +43,26 @@ func list_saves() -> Array:
 func delete_save(filename: String) -> void:
 	DirAccess.remove_absolute(SAVE_DIR + filename)
 
-func save_game(display_name: String, elapsed_days: int) -> void:
+## 新規セーブ（常に新しいファイル名で作る）。
+func save_game(display_name: String, elapsed_days: int, ui_state: Dictionary) -> void:
 	var name_trimmed: String = display_name.strip_edges()
 	if name_trimmed == "":
 		name_trimmed = "セーブ"
+	var filename: String = "%s_%d.json" % [_sanitize_filename(name_trimmed), Time.get_unix_time_from_system()]
+	_write_save(filename, name_trimmed, elapsed_days, ui_state)
 
+## 既存のセーブファイルへ上書き保存する（表示名はそのまま引き継ぐ）。
+func overwrite_save(filename: String, elapsed_days: int, ui_state: Dictionary) -> void:
+	var existing: Dictionary = _read_json(SAVE_DIR + filename)
+	var display_name: String = existing.get("display_name", "セーブ")
+	_write_save(filename, display_name, elapsed_days, ui_state)
+
+func _write_save(filename: String, display_name: String, elapsed_days: int, ui_state: Dictionary) -> void:
 	var data: Dictionary = {
-		"display_name": name_trimmed,
+		"display_name": display_name,
 		"saved_at": Time.get_datetime_string_from_system(),
 		"elapsed_days": elapsed_days,
+		"ui": ui_state,
 		"bodies": _snapshot_bodies(),
 		"colonies": Colonies.colonies,
 		"missions": Missions.active,
@@ -60,31 +71,34 @@ func save_game(display_name: String, elapsed_days: int) -> void:
 		},
 		"events": Events.get_save_state(),
 	}
-
-	var filename: String = "%s_%d.json" % [_sanitize_filename(name_trimmed), Time.get_unix_time_from_system()]
 	var file := FileAccess.open(SAVE_DIR + filename, FileAccess.WRITE)
 	file.store_string(JSON.stringify(data))
 	file.close()
 
-## 成功したら復元後の経過日数を返す（呼び出し元がorbit_map.set_elapsed_days()へ渡す）。
-## 失敗したら-1を返す。
-func load_game(filename: String) -> int:
+## 成功したら{elapsed_days, selected_id, detail_panel_visible}を返す（呼び出し元がorbit_map/
+## detail_panelへ反映する）。失敗したら空のDictionaryを返す。
+func load_game(filename: String) -> Dictionary:
 	var data: Dictionary = _read_json(SAVE_DIR + filename)
 	if data.is_empty():
-		return -1
+		return {}
 
 	_restore_bodies(data.get("bodies", {}))
 	Colonies.colonies = data.get("colonies", {})
 	Missions.restore_active(data.get("missions", []))
 
 	var eco: Dictionary = data.get("economy", {})
-	Economy.total_eu = float(eco.get("eu", 1200.0))
+	Economy.total_eu = float(eco.get("eu", 2000.0))
 	Economy.total_metal = float(eco.get("metal", 0.0))
 	Economy.total_rare_metal = float(eco.get("rare_metal", 0.0))
 
 	Events.load_save_state(data.get("events", {}))
 
-	return int(data.get("elapsed_days", 0))
+	var ui: Dictionary = data.get("ui", {})
+	return {
+		"elapsed_days": int(data.get("elapsed_days", 0)),
+		"selected_id": ui.get("selected_id", ""),
+		"detail_panel_visible": ui.get("detail_panel_visible", true),
+	}
 
 func _sanitize_filename(name: String) -> String:
 	var result := name

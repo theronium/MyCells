@@ -8,6 +8,7 @@ extends Control
 @onready var metal_label: Label = $VBoxRoot/HUD/HBox/MetalLabel
 @onready var rare_metal_label: Label = $VBoxRoot/HUD/HBox/RareMetalLabel
 @onready var overlay = $Overlay
+@onready var event_panel = $EventPanel
 
 @onready var _speed_buttons: Dictionary = {
 	1.0: $VBoxRoot/HUD/HBox/Speed1,
@@ -68,6 +69,7 @@ func _ready() -> void:
 	detail_panel.request_moon_view.connect(_on_request_moon_view)
 	overlay.species_picked.connect(_on_species_picked)
 	overlay.save_requested.connect(_on_save_requested)
+	overlay.overwrite_requested.connect(_on_overwrite_requested)
 	overlay.load_requested.connect(_on_load_requested)
 	overlay.delete_save_requested.connect(_on_delete_save_requested)
 
@@ -85,13 +87,17 @@ func _ready() -> void:
 	Events.chain_completed.connect(_update_objective_label)
 	_update_objective_label()
 
-## 金星・エウロパは最初から運用中という設定（bodies.gdのフレーバー文参照）。
+## 金星・エウロパ・地球圏（起点）は最初から運用中という設定（bodies.gdのフレーバー文参照）。
 ## Colonies側は実行時状態のみでセーブされないため、起動のたびにここで復元する。
-## （この2天体はstatus=healthy/originのため詳細パネルの派遣ボタンは出ないが、
-## 実際のColonies裏付けが無いとEU等が固定フレーバー値のまま一切動かなくなってしまう）
+## （これらの天体はstatus=healthy/originのため詳細パネルの派遣ボタンは出ないが、
+## 実際のColonies裏付けが無いとEU・金属・レアメタルが固定フレーバー値のまま一切
+## 動かなくなってしまう——地球圏だけ長らくこれを忘れており、金属・レアメタルの
+## フィールド自体が存在しないため常に0表示になっていた）。
+## 地球圏（起点）はresearch.md「初期ロースター」の3種（光合成株・胞子株・運動株）で構成。
 func _seed_initial_colonies() -> void:
 	Colonies.start_colony("venus", ["armor"], ["耐久株"])
 	Colonies.start_colony("europa", ["metabolism"], ["代謝株"])
+	Colonies.start_colony("chronos", ["photo", "spore", "motor"], ["光合成株", "胞子株", "運動株"])
 
 func _process(delta: float) -> void:
 	_detail_refresh_timer += delta
@@ -153,21 +159,40 @@ func _on_species_picked(keys: Array, labels: Array) -> void:
 		print("[main] EU不足で菌を送れませんでした: ", _pending_dispatch_body.name)
 	_pending_dispatch_body = {}
 
+## セーブに含める「選択中天体・詳細パネルの開閉」状態。ロード直後に復元する。
+func _current_ui_state() -> Dictionary:
+	return {
+		"selected_id": orbit_map.get_selected_id(),
+		"detail_panel_visible": detail_panel.visible,
+	}
+
 func _on_save_requested(display_name: String) -> void:
-	SaveSystem.save_game(display_name, orbit_map.get_elapsed_days())
+	SaveSystem.save_game(display_name, orbit_map.get_elapsed_days(), _current_ui_state())
+
+func _on_overwrite_requested(filename: String) -> void:
+	SaveSystem.overwrite_save(filename, orbit_map.get_elapsed_days(), _current_ui_state())
 
 func _on_load_requested(filename: String) -> void:
-	var elapsed_days: int = SaveSystem.load_game(filename)
-	if elapsed_days < 0:
+	var result: Dictionary = SaveSystem.load_game(filename)
+	if result.is_empty():
 		print("[main] セーブデータの読み込みに失敗しました: ", filename)
 		return
-	orbit_map.set_elapsed_days(elapsed_days)
+	orbit_map.set_elapsed_days(result.elapsed_days)
 	_on_eu_changed(Economy.total_eu)
 	_on_resources_changed(Economy.total_metal, Economy.total_rare_metal)
+
+	var selected_id: String = result.get("selected_id", "")
+	if selected_id != "" and not Bodies.find_body(selected_id).is_empty():
+		orbit_map.select_body_after_reload(selected_id)
 	# 点・ラベル・選択状態を全て読み込んだデータに合わせて作り直す
 	# （既存の点は同じ天体dictを参照しているため中身は既に更新済みだが、
 	# 発見済み天体の増減や見た目の再計算にはビューの再構築が確実）
 	orbit_map.show_system_view()
+	# show_system_view()内の選択処理が_on_body_selected()経由で強制的にdetail_panelを
+	# 開くため、保存時に閉じていたなら最後にもう一度閉じ直す
+	detail_panel.visible = result.get("detail_panel_visible", true)
+	_update_objective_label()
+	event_panel.resync()
 
 func _on_delete_save_requested(filename: String) -> void:
 	SaveSystem.delete_save(filename)

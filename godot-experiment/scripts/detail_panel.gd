@@ -138,7 +138,7 @@ func _update_env_section(body: Dictionary) -> void:
 		if not axes.has(axis):
 			continue
 		var label := Label.new()
-		label.text = Bodies.axis_label(axis, int(axes[axis]))
+		label.text = Bodies.axis_label(axis, int(axes[axis]), body.get("atmosphere_type", ""), body.get("thermal_leaning", ""))
 		env_section.add_child(label)
 
 	# 複数株が同居しうるため、天体単位の単一適合率ではなく株ごとの内訳をテーブルで表示する

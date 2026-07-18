@@ -5,6 +5,7 @@ extends PanelContainer
 
 signal species_picked(keys: Array, labels: Array)
 signal save_requested(display_name: String)
+signal overwrite_requested(filename: String)
 signal load_requested(filename: String)
 signal delete_save_requested(filename: String)
 
@@ -138,6 +139,14 @@ func _render_save_list(with_load_button: bool) -> void:
 				visible = false
 			)
 			row.add_child(load_btn)
+		else:
+			var overwrite_btn := UiStyle.make_link("上書き")
+			var overwrite_filename: String = entry.filename
+			overwrite_btn.pressed.connect(func():
+				overwrite_requested.emit(overwrite_filename)
+				visible = false
+			)
+			row.add_child(overwrite_btn)
 
 		var delete_btn := UiStyle.make_link("削除")
 		var del_filename: String = entry.filename

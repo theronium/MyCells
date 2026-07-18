@@ -6,7 +6,9 @@ extends Node
 signal eu_changed(total: float)
 signal resources_changed(total_metal: float, total_rare_metal: float)
 
-var total_eu: float = 1200.0
+## チュートリアル3段階（調査300 + 派遣800×2＝1900EU）を最後まで滞りなく進められるよう、
+## 少し余裕を持たせて2000に設定。
+var total_eu: float = 2000.0
 var total_metal: float = 0.0
 var total_rare_metal: float = 0.0
 

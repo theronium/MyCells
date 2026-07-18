@@ -21,6 +21,14 @@ func _ready() -> void:
 
 	# Eventsはオートロードなので先に_ready()が走っており、最初のevent_startedは
 	# 接続前に発火済み。現在アクティブなイベントを取り直して追いつく
+	resync()
+
+## ロード直後に呼ぶ。ロードで進行状況が巻き戻る／進むと、キューに溜まっていた
+## 表示中のイベントは無関係になるため一旦破棄し、ロード後に実際にアクティブな
+## イベントだけを取り直して表示し直す（無ければ非表示のまま）。
+func resync() -> void:
+	_queue.clear()
+	visible = false
 	var active: Dictionary = Events.get_active_event()
 	if not active.is_empty():
 		_enqueue(active.title, active.body)

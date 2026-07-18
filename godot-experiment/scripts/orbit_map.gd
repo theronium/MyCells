@@ -285,6 +285,11 @@ func select_body(id: String) -> void:
 		if matches and not emitted:
 			body_selected.emit(entry.body)
 			emitted = true
+	# idが今のビューに存在しない（例：セーブ時は衛星ビューだったが、ロードは常に太陽系
+	# マップから始まる）場合は先頭天体にフォールバックする。何も選ばれず詳細パネルが
+	# 古いままになるのを防ぐため。
+	if not emitted:
+		select_first()
 
 func select_first() -> void:
 	if _dots.size() > 0:
@@ -292,6 +297,15 @@ func select_first() -> void:
 
 func get_dots() -> Array:
 	return _dots
+
+## save_system.gd用（main.gd経由）。現在選択中の天体id。
+func get_selected_id() -> String:
+	return _selected_id
+
+## ロード直後、show_system_view()にこのidを選ばせたい場合に呼ぶ
+## （_return_to_idの仕組みをそのまま流用する）。
+func select_body_after_reload(id: String) -> void:
+	_return_to_id = id
 
 ## save_system.gd用。経過日数はここ（シーン側）にしか無く、SaveSystem（オートロード）から
 ## 直接触れないため、main.gdが橋渡しする。

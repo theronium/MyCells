@@ -34,6 +34,17 @@ static var CHAIN := [
 					return true
 			return false,
 	},
+	{
+		"id": "tutorial_03_metal_production",
+		"title": "チュートリアル：資源を掘る",
+		"body": "菌はエネルギーだけでなく、金属・レアメタルも産出できます。株ごとの得意分野が影響し、代謝株は資源採取が得意です。地球圏（起点）を選び、「増援を送る」で代謝株を送ってみましょう。",
+		"requires": "tutorial_02_dispatch_trojans",
+		"check": func() -> bool:
+			for entry in Colonies.get_colony("chronos").get("species", []):
+				if entry.key == "metabolism":
+					return true
+			return false,
+	},
 ]
 
 var _completed: Dictionary = {}
