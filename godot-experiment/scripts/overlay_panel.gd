@@ -161,10 +161,25 @@ func _render_save_list(with_load_button: bool) -> void:
 
 		content.add_child(row)
 
-func show_tech_tree_stub() -> void:
-	header_title.text = "技術ツリー（準備中）"
+## design/research.md「ブランチ構成」の最小実装。研究蓄積システムは未実装で、まずは
+## EUを直接消費してアンロックする単純な形（Research.gd参照）。
+func show_tech_tree() -> void:
+	header_title.text = "技術ツリー"
 	_clear_content()
-	_add_label("research.md「ブランチ構成」の実装はこれから。まずは経済・調査・菌種の基本ループを固めています。", true)
+	for tech_id in Research.TECH:
+		var tech: Dictionary = Research.TECH[tech_id]
+		var unlocked: bool = Research.is_unlocked(tech_id)
+		_add_label("%s -- %s" % [tech.name, "解放済み" if unlocked else "未解放（%d EU）" % int(tech.cost)])
+		_add_label(tech.desc, true)
+		if not unlocked:
+			var unlock_btn := UiStyle.make_link("研究する")
+			unlock_btn.disabled = not Research.can_unlock(tech_id)
+			unlock_btn.pressed.connect(func():
+				Research.unlock(tech_id)
+				show_tech_tree()
+			)
+			content.add_child(unlock_btn)
+		content.add_child(HSeparator.new())
 	visible = true
 
 func show_help() -> void:

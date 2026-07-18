@@ -10,7 +10,7 @@ extends Node
 
 const SAVE_DIR := "user://saves/"
 const MUTABLE_BODY_FIELDS := [
-	"explored", "composition", "axes", "atmosphere_type", "axes_original",
+	"explored", "composition", "axes", "atmosphere_type", "thermal_leaning", "axes_original",
 	"terraform_progress", "status", "purpose", "info", "eu", "metal", "rare_metal",
 ]
 
@@ -70,6 +70,7 @@ func _write_save(filename: String, display_name: String, elapsed_days: int, ui_s
 			"eu": Economy.total_eu, "metal": Economy.total_metal, "rare_metal": Economy.total_rare_metal,
 		},
 		"events": Events.get_save_state(),
+		"research": Research.get_save_state(),
 	}
 	var file := FileAccess.open(SAVE_DIR + filename, FileAccess.WRITE)
 	file.store_string(JSON.stringify(data))
@@ -92,6 +93,7 @@ func load_game(filename: String) -> Dictionary:
 	Economy.total_rare_metal = float(eco.get("rare_metal", 0.0))
 
 	Events.load_save_state(data.get("events", {}))
+	Research.load_save_state(data.get("research", {}))
 
 	var ui: Dictionary = data.get("ui", {})
 	return {

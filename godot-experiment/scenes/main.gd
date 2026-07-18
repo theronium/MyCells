@@ -54,7 +54,7 @@ func _ready() -> void:
 		var button: Button = _speed_buttons[speed_value]
 		button.pressed.connect(_on_speed_pressed.bind(speed_value))
 
-	_tech_button.pressed.connect(overlay.show_tech_tree_stub)
+	_tech_button.pressed.connect(overlay.show_tech_tree)
 	_species_button.pressed.connect(overlay.show_species)
 	_survey_button.pressed.connect(overlay.show_survey)
 	_economy_button.pressed.connect(overlay.show_economy)

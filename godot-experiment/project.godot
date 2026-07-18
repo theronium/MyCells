@@ -19,6 +19,7 @@ config/features=PackedStringArray("4.7", "Forward Plus")
 Strains="*res://data/base_strains.gd"
 Bodies="*res://data/bodies.gd"
 Economy="*res://data/economy.gd"
+Research="*res://data/research.gd"
 Missions="*res://data/missions.gd"
 Compat="*res://data/compatibility.gd"
 Colonies="*res://data/colonies.gd"

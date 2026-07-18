@@ -25,7 +25,9 @@ func find_active(target_id: String):
 
 func calc_travel_days(target_orbit_months: float) -> int:
 	var diff: float = abs(target_orbit_months - EARTH_ORBIT_MONTHS)
-	return int(BASE_DAYS + diff * DAYS_PER_MONTH_DIFF)
+	# 短距離ワープドライブ等（Research.travel_time_multiplier()）は軌道差分にのみ効く。
+	# BASE_DAYSは積み込み等の固定オーバーヘッドとして短縮対象に含めない。
+	return int(BASE_DAYS + diff * DAYS_PER_MONTH_DIFF * Research.travel_time_multiplier())
 
 func start_survey(body: Dictionary) -> bool:
 	if not Economy.spend(SURVEY_COST):
