@@ -52,8 +52,7 @@ func show_body(body: Dictionary) -> void:
 	_update_env_section(body)
 	_update_terraform_section(body)
 	_update_action_button(body)
-	_render_list(discovered_list, body.get("discovered", []) if Bodies.is_swarm(body.id) else [],
-		"発見済み天体（%d件）")
+	_render_list(body.get("discovered", []) if Bodies.is_swarm(body.id) else [], "発見済み天体（%d件）")
 	_update_moon_view_button(body)
 
 func _active_mission_for(id: String):
@@ -209,68 +208,107 @@ func _clear_container(container: VBoxContainer) -> void:
 		container.remove_child(child)
 		child.queue_free()
 
-func _update_moon_view_button(body: Dictionary) -> void:
-	for child in moons_list.get_children():
-		moons_list.remove_child(child)
-		child.queue_free()
+## _process()からの定期refresh()（0.3秒おき、main.gd参照）のたびにボタンを
+## 破棄→再作成していると、クリックのpress〜release の間にたまたま再作成が挟まった場合
+## リリースイベントの受け手が消えてしまい「押したのに反応しない」状態になる。
+## 生成は初回だけにし、以降はテキスト・バインドの更新のみで済ませることでこれを避ける。
+var _moon_view_button: LinkButton = null
 
+func _update_moon_view_button(body: Dictionary) -> void:
 	if not body.get("has_moons", false):
 		moons_list.visible = false
 		return
 
 	moons_list.visible = true
-	var moon_count: int = body.get("moons", []).size()
+	if _moon_view_button == null:
+		_moon_view_button = UiStyle.make_link("")
+		moons_list.add_child(_moon_view_button)
+
 	var planet_id: String = body.id
-	var button := UiStyle.make_link("衛星ビューを見る（%d件）→" % moon_count)
-	button.pressed.connect(func(): request_moon_view.emit(planet_id))
-	moons_list.add_child(button)
+	_moon_view_button.text = "衛星ビューを見る（%d件）→" % body.get("moons", []).size()
+	for connection in _moon_view_button.pressed.get_connections():
+		_moon_view_button.pressed.disconnect(connection.callable)
+	_moon_view_button.pressed.connect(func(): request_moon_view.emit(planet_id))
 
-## discovered_list（群の発見リスト）を描画する。
-func _render_list(container: VBoxContainer, items: Array, header_format: String) -> void:
-	for child in container.get_children():
-		container.remove_child(child)
-		child.queue_free()
+## discovered_list（群の発見リスト）を描画する。_update_moon_view_button()と同じ理由で、
+## 行（ボタン含む）は初回だけ作り、以降は中身の更新のみにして定期refresh()によるクリック
+## 取りこぼしを防ぐ。行の種別（移動中/増援/調査/派遣）が変わった時だけ末尾ウィジェットを
+## 作り直す（種別が同じなら文言変更すら発生しないボタン群のため、実質ほぼ再生成されない）。
+var _discovered_header: Label = null
+var _discovered_rows: Dictionary = {}  # item_id -> {row, label, trailing, kind}
 
-	if items.is_empty():
-		container.visible = false
-		return
+func _render_list(items: Array, header_format: String) -> void:
+	discovered_list.visible = not items.is_empty()
 
-	container.visible = true
-	var header := Label.new()
-	header.text = header_format % items.size()
-	header.add_theme_font_size_override("font_size", 13)
-	container.add_child(header)
+	if not items.is_empty():
+		if _discovered_header == null:
+			_discovered_header = Label.new()
+			_discovered_header.add_theme_font_size_override("font_size", 13)
+			discovered_list.add_child(_discovered_header)
+		_discovered_header.text = header_format % items.size()
 
+	var seen_ids: Dictionary = {}
 	for item in items:
+		seen_ids[item.id] = true
+		_update_discovered_row(item)
+
+	for id in _discovered_rows.keys().duplicate():
+		if not seen_ids.has(id):
+			_discovered_rows[id].row.queue_free()
+			_discovered_rows.erase(id)
+
+func _discovered_row_kind(item: Dictionary) -> String:
+	if _active_mission_for(item.id) != null:
+		return "moving"
+	if Bodies.COLONIZED_STATUSES.has(item.status):
+		return "reinforce"
+	if not item.get("explored", true):
+		return "survey"
+	return "dispatch"
+
+func _update_discovered_row(item: Dictionary) -> void:
+	var entry: Dictionary = _discovered_rows.get(item.id, {})
+	if entry.is_empty():
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
-
 		var label := Label.new()
-		var comp_text: String = Bodies.composition_text(item.get("composition", ""))
-		label.text = "%s -- %s" % [item.name, comp_text] if comp_text != "" else item.name
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(label)
+		discovered_list.add_child(row)
+		entry = {"row": row, "label": label, "trailing": null, "kind": ""}
+		_discovered_rows[item.id] = entry
 
-		var mission = _active_mission_for(item.id)
-		if mission != null:
-			var status_label2 := Label.new()
-			status_label2.text = "移動中(残%d日)" % mission.days_left
-			row.add_child(status_label2)
-		elif Bodies.COLONIZED_STATUSES.has(item.status):
-			var reinforce_btn := UiStyle.make_link("増援を送る")
-			reinforce_btn.pressed.connect(func(): request_dispatch.emit(item))
-			row.add_child(reinforce_btn)
-		elif not item.get("explored", true):
-			var survey_btn := UiStyle.make_link("調査船を送る")
-			survey_btn.pressed.connect(func(): request_survey.emit(item))
-			row.add_child(survey_btn)
-		else:
-			var dispatch_btn := UiStyle.make_link("菌を送る")
-			dispatch_btn.pressed.connect(func(): request_dispatch.emit(item))
-			row.add_child(dispatch_btn)
+	var comp_text: String = Bodies.composition_text(item.get("composition", ""))
+	entry.label.text = "%s -- %s" % [item.name, comp_text] if comp_text != "" else item.name
 
-		container.add_child(row)
+	var kind: String = _discovered_row_kind(item)
+	if entry.kind != kind:
+		if entry.trailing != null:
+			entry.trailing.queue_free()
+		entry.trailing = _make_discovered_trailing(item, kind)
+		entry.row.add_child(entry.trailing)
+		entry.kind = kind
+
+	if kind == "moving":
+		entry.trailing.text = "移動中(残%d日)" % _active_mission_for(item.id).days_left
+
+func _make_discovered_trailing(item: Dictionary, kind: String) -> Control:
+	match kind:
+		"moving":
+			return Label.new()
+		"reinforce":
+			var btn := UiStyle.make_link("増援を送る")
+			btn.pressed.connect(func(): request_dispatch.emit(item))
+			return btn
+		"survey":
+			var btn := UiStyle.make_link("調査船を送る")
+			btn.pressed.connect(func(): request_survey.emit(item))
+			return btn
+		_:
+			var btn := UiStyle.make_link("菌を送る")
+			btn.pressed.connect(func(): request_dispatch.emit(item))
+			return btn
 
 func _bind_action(sig: Signal) -> void:
 	for connection in action_button.pressed.get_connections():
