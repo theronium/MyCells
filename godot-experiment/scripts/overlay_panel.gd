@@ -64,6 +64,23 @@ func show_survey() -> void:
 		_add_label("%s -> %s：残り%d日" % [kind_label, m.target_name, m.days_left])
 	visible = true
 
+## 未完了（進行中・未開始）のイベントだけを一覧表示する。完了済みは表示しない。
+func show_events() -> void:
+	header_title.text = "イベント一覧"
+	_clear_content()
+	var shown := 0
+	for entry in Events.chain_status():
+		if entry.state == "完了":
+			continue
+		shown += 1
+		if entry.state == "未開始" and entry.requires_title != "":
+			_add_label("%s（未開始・要：%s 達成）" % [entry.title, entry.requires_title], true)
+		else:
+			_add_label("%s（%s）" % [entry.title, entry.state], true)
+	if shown == 0:
+		_add_label("現在、未完了のイベントはありません。")
+	visible = true
+
 func show_tech_tree_stub() -> void:
 	header_title.text = "技術ツリー（準備中）"
 	_clear_content()
