@@ -79,6 +79,19 @@ func chain_status() -> Array:
 		})
 	return result
 
+## save_system.gd用。
+func get_save_state() -> Dictionary:
+	return {"completed": _completed, "active_id": _active_id, "finished": _finished}
+
+## save_system.gd用。読み込んだアクティブイベントをevent_startedとして再発火することで、
+## event_panel.gd（ポップアップ）とmain.gd（HUD目標ラベル）は既存の配線のまま同期される。
+func load_save_state(data: Dictionary) -> void:
+	_completed = data.get("completed", {})
+	_active_id = data.get("active_id", "")
+	_finished = data.get("finished", false)
+	if _active_id != "":
+		event_started.emit(_find(_active_id))
+
 ## Missions完了などゲーム状態が変わった後に呼ぶ。進行中イベントの達成条件を満たしていれば
 ## 完了扱いにし、次のイベントを（あれば）開始する。
 func check_progress() -> void:

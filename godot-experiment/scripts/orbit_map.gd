@@ -293,6 +293,20 @@ func select_first() -> void:
 func get_dots() -> Array:
 	return _dots
 
+## save_system.gd用。経過日数はここ（シーン側）にしか無く、SaveSystem（オートロード）から
+## 直接触れないため、main.gdが橋渡しする。
+func get_elapsed_days() -> int:
+	return _last_day
+
+func set_elapsed_days(days: int) -> void:
+	_last_day = days
+	_day_progress = float(days)
+	var month_index: int = _last_day / DAYS_PER_MONTH
+	var day_of_month: int = _last_day % DAYS_PER_MONTH + 1
+	var year: int = month_index / MONTHS_PER_YEAR + 1
+	var month_of_year: int = month_index % MONTHS_PER_YEAR + 1
+	date_changed.emit(year, month_of_year, day_of_month)
+
 func refresh_dot(body_id: String) -> void:
 	for entry in _dots:
 		if entry.body.id == body_id:

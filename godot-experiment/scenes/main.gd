@@ -22,6 +22,8 @@ extends Control
 @onready var _survey_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/SurveyButton
 @onready var _economy_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/EconomyButton
 @onready var _events_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/EventsButton
+@onready var _save_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/SaveButton
+@onready var _load_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/LoadButton
 @onready var _help_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/HelpButton
 @onready var _view_label: Label = $VBoxRoot/MenuBar/MenuHBox/ViewLabel
 @onready var _back_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/BackButton
@@ -36,7 +38,8 @@ const DETAIL_REFRESH_INTERVAL := 0.3
 var _detail_refresh_timer := 0.0
 
 func _ready() -> void:
-	for link in [_tech_button, _species_button, _survey_button, _economy_button, _events_button, _help_button, _back_button]:
+	for link in [_tech_button, _species_button, _survey_button, _economy_button, _events_button,
+			_save_button, _load_button, _help_button, _back_button]:
 		UiStyle.style_link(link)
 
 	orbit_map.body_selected.connect(_on_body_selected)
@@ -55,6 +58,8 @@ func _ready() -> void:
 	_survey_button.pressed.connect(overlay.show_survey)
 	_economy_button.pressed.connect(overlay.show_economy)
 	_events_button.pressed.connect(overlay.show_events)
+	_save_button.pressed.connect(overlay.show_save)
+	_load_button.pressed.connect(overlay.show_load)
 	_help_button.pressed.connect(overlay.show_help)
 	_back_button.pressed.connect(orbit_map.show_system_view)
 
@@ -62,6 +67,9 @@ func _ready() -> void:
 	detail_panel.request_dispatch.connect(_on_request_dispatch)
 	detail_panel.request_moon_view.connect(_on_request_moon_view)
 	overlay.species_picked.connect(_on_species_picked)
+	overlay.save_requested.connect(_on_save_requested)
+	overlay.load_requested.connect(_on_load_requested)
+	overlay.delete_save_requested.connect(_on_delete_save_requested)
 
 	Missions.mission_completed.connect(_on_mission_completed)
 
@@ -144,6 +152,25 @@ func _on_species_picked(keys: Array, labels: Array) -> void:
 	else:
 		print("[main] EU不足で菌を送れませんでした: ", _pending_dispatch_body.name)
 	_pending_dispatch_body = {}
+
+func _on_save_requested(display_name: String) -> void:
+	SaveSystem.save_game(display_name, orbit_map.get_elapsed_days())
+
+func _on_load_requested(filename: String) -> void:
+	var elapsed_days: int = SaveSystem.load_game(filename)
+	if elapsed_days < 0:
+		print("[main] セーブデータの読み込みに失敗しました: ", filename)
+		return
+	orbit_map.set_elapsed_days(elapsed_days)
+	_on_eu_changed(Economy.total_eu)
+	_on_resources_changed(Economy.total_metal, Economy.total_rare_metal)
+	# 点・ラベル・選択状態を全て読み込んだデータに合わせて作り直す
+	# （既存の点は同じ天体dictを参照しているため中身は既に更新済みだが、
+	# 発見済み天体の増減や見た目の再計算にはビューの再構築が確実）
+	orbit_map.show_system_view()
+
+func _on_delete_save_requested(filename: String) -> void:
+	SaveSystem.delete_save(filename)
 
 func _on_mission_completed(target_id: String, kind: String, species_keys: Array) -> void:
 	if kind == "survey":

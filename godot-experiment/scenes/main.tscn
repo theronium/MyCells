@@ -144,6 +144,14 @@ text = "収支"
 layout_mode = 2
 text = "イベント"
 
+[node name="SaveButton" type="LinkButton" parent="VBoxRoot/MenuBar/MenuHBox"]
+layout_mode = 2
+text = "セーブ"
+
+[node name="LoadButton" type="LinkButton" parent="VBoxRoot/MenuBar/MenuHBox"]
+layout_mode = 2
+text = "ロード"
+
 [node name="HelpButton" type="LinkButton" parent="VBoxRoot/MenuBar/MenuHBox"]
 layout_mode = 2
 text = "❓ HELP"

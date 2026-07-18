@@ -56,6 +56,15 @@ func start_dispatch(body: Dictionary, species_keys: Array, species_labels: Array
 	missions_changed.emit()
 	return true
 
+## save_system.gd用。丸ごと差し替えた上で、以後発行するuidが既存と衝突しないよう
+## _next_uidも復元データに合わせて振り直す。
+func restore_active(saved: Array) -> void:
+	active = saved
+	_next_uid = 0
+	for m in active:
+		_next_uid = max(_next_uid, int(m.get("uid", 0)) + 1)
+	missions_changed.emit()
+
 func tick_day() -> void:
 	var remaining: Array = []
 	var completed: Array = []

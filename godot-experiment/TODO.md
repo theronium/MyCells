@@ -33,21 +33,6 @@ EU/金属/レアメタルの総量が時間とともにどう変わってきた�
 - どの粒度で貯めるか（天体ごと全部だと肥大化するため、選択中の天体のみ・
   直近Nヶ月分のみ、等の制限が要検討）
 
-## セーブ＆ロード機能（複数スロット）
-
-現状、`Bodies.BODIES`/`TROJAN_BODIES`（調査済み状況・組成・軸・テラフォーミング進捗等）も
-`Colonies.colonies`・`Missions.active`・`Economy`の総量も、すべて実行時メモリのみで
-永続化されていない。終了すると全て消える。
-
-- シリアライズ対象：`Bodies`側の可変フィールド（explored/composition/axes/
-  atmosphere_type/axes_original/terraform_progress/status/purpose/info/eu/metal/
-  rare_metal/species_status）、`Colonies.colonies`、`Missions.active`、
-  `Economy`の各total、経過日数（`orbit_map.gd`の`_last_day`）
-- Godot標準のJSON化 or `ConfigFile`を`user://`配下に複数スロット名で保存する形が
-  シンプル（例：`user://saves/slot1.json`）
-- ロード時は`Bodies.BODIES`等を保存データで丸ごと差し替えるのではなく、
-  該当フィールドだけ復元する方が安全（IDで突き合わせて上書き）
-
 ## イベント実装（ウィンドウ表示）── 条件達成型は実装済み
 
 `data/events.gd`（`Events`オートロード）に、条件達成型イベントを一本道チェーンとして

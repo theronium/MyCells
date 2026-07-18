@@ -4,6 +4,9 @@ extends PanelContainer
 ## 同じ枠組みで表示する。design/ui.md の想定する4メニュー相当（技術ツリーは未実装スタブ）。
 
 signal species_picked(keys: Array, labels: Array)
+signal save_requested(display_name: String)
+signal load_requested(filename: String)
+signal delete_save_requested(filename: String)
 
 @onready var header_title: Label = $Margin/VBox/Header/HeaderTitle
 @onready var close_button: Button = $Margin/VBox/Header/CloseButton
@@ -80,6 +83,74 @@ func show_events() -> void:
 	if shown == 0:
 		_add_label("現在、未完了のイベントはありません。")
 	visible = true
+
+## TODO.md「セーブ＆ロード機能（複数スロット）」。固定スロットではなく、任意個数の
+## 名前付きセーブとしてSaveSystemに委ねる（このパネルは名前入力・一覧・ボタンだけ持ち、
+## 実際のファイル操作はsave_requested等のシグナル経由でmain.gdに任せる）。
+func show_save() -> void:
+	header_title.text = "セーブ"
+	_clear_content()
+
+	var name_edit := LineEdit.new()
+	name_edit.placeholder_text = "セーブ名"
+	name_edit.text = "セーブ %s" % Time.get_datetime_string_from_system().replace("T", " ")
+	name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_child(name_edit)
+
+	var confirm := Button.new()
+	confirm.text = "この名前で保存"
+	confirm.pressed.connect(func():
+		save_requested.emit(name_edit.text)
+		visible = false
+	)
+	content.add_child(confirm)
+
+	content.add_child(HSeparator.new())
+	_render_save_list(false)
+	visible = true
+
+func show_load() -> void:
+	header_title.text = "ロード"
+	_clear_content()
+	_render_save_list(true)
+	visible = true
+
+func _render_save_list(with_load_button: bool) -> void:
+	var saves: Array = SaveSystem.list_saves()
+	if saves.is_empty():
+		_add_label("セーブデータがありません。")
+		return
+	for entry in saves:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+
+		var label := Label.new()
+		label.text = "%s（%s・経過%d日）" % [entry.display_name, entry.saved_at, entry.elapsed_days]
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD
+		row.add_child(label)
+
+		if with_load_button:
+			var load_btn := UiStyle.make_link("ロード")
+			var filename: String = entry.filename
+			load_btn.pressed.connect(func():
+				load_requested.emit(filename)
+				visible = false
+			)
+			row.add_child(load_btn)
+
+		var delete_btn := UiStyle.make_link("削除")
+		var del_filename: String = entry.filename
+		delete_btn.pressed.connect(func():
+			delete_save_requested.emit(del_filename)
+			if with_load_button:
+				show_load()
+			else:
+				show_save()
+		)
+		row.add_child(delete_btn)
+
+		content.add_child(row)
 
 func show_tech_tree_stub() -> void:
 	header_title.text = "技術ツリー（準備中）"
