@@ -11,8 +11,12 @@ static func axis_rate(resistance: float, influence: float) -> float:
 
 static func total_compatibility(axes: Dictionary, resistance: Dictionary) -> float:
 	var result: float = 1.0
+	# 菌強化（Research.resistance_multiplier()）は全株の耐性値を底上げし、適合率を
+	# 上げやすくする。影響値0の軸はaxis_rateが1.0固定で早期returnするため、
+	# 倍率をかけても副作用は無い。
+	var boost: float = Research.resistance_multiplier()
 	for axis in axes:
-		result *= axis_rate(float(resistance.get(axis, 0.0)), float(axes[axis]))
+		result *= axis_rate(float(resistance.get(axis, 0.0)) * boost, float(axes[axis]))
 	return result
 
 ## species.md「適合率が生産・増殖に与える影響」の表そのまま。
@@ -47,4 +51,9 @@ static func resource_affinity(strain: Dictionary, comp_key: String) -> float:
 static func effective_compatibility(body: Dictionary, strain: Dictionary) -> float:
 	var base: float = total_compatibility(body.get("axes", {}), strain.get("resistance", {}))
 	var bonus: float = resource_affinity(strain, body.get("composition", ""))
-	return clamp(base * bonus, 0.0, 1.0)
+	var result: float = base * bonus
+	# 菌強化Lv3は、スノーライン以遠（氷天体寄り）の天体にのみ追加ボーナスを掛け、
+	# 「実用的な生息が可能になる」を表現する（Lv1・Lv2未達なら倍率1.0で無効）。
+	if Bodies.is_beyond_snow_line(body):
+		result *= Research.snow_line_bonus_multiplier()
+	return clamp(result, 0.0, 1.0)

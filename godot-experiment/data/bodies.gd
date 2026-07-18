@@ -6,6 +6,11 @@ extends Node
 ## is_swarm=true の天体（小惑星帯・トロヤ群）は調査するたびに新しい個別天体を発見する
 ## （群自体は探査済み/未探査の二値ではなく「発見の母集団」として扱う）。
 
+## スノーライン（environment.md「組成」の境界の目安、火星〜小惑星帯の間）。orbit_map.gdの
+## 描画（破線円）と、Compat.effective_compatibility()の菌強化Lv3ボーナス判定の両方が
+## 参照するため、UI側ではなくデータ層に置く。
+const SNOW_LINE_RADIUS := 210.0
+
 const STATUS_COLOR := {
 	"healthy": Color(0.290, 0.671, 0.620),
 	"warning": Color(0.867, 0.416, 0.271),
@@ -455,6 +460,20 @@ static func get_orbit_months(body: Dictionary) -> float:
 	if body.has("host_id"):
 		return get_orbit_months(find_body(body.host_id))
 	return 12.0
+
+## get_orbit_months()と同じ考え方。衛星はorbit_radiusを持たず、host_id経由で
+## 親天体（実際の太陽からの距離）に解決する（MOON_LAYOUTの座標は衛星ビュー内の演出用の
+## 別スケールなので、ここでは使わない）。
+static func get_orbit_radius(body: Dictionary) -> float:
+	if body.has("orbit_radius"):
+		return float(body.orbit_radius)
+	if body.has("host_id"):
+		return get_orbit_radius(find_body(body.host_id))
+	return 0.0
+
+## Research「菌強化」Lv3のスノーライン以遠ボーナス判定に使う。
+static func is_beyond_snow_line(body: Dictionary) -> bool:
+	return get_orbit_radius(body) > SNOW_LINE_RADIUS
 
 static func is_swarm(id: String) -> bool:
 	return find_body(id).get("is_swarm", false)

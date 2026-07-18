@@ -2,55 +2,107 @@ extends Node
 
 ## design/research.md「技術ツリー」の最小実装。design/research.md本体が想定する
 ## 研究蓄積（複数の発生源から蓄積し閾値でアンロック）は本格実装せず、まずは
-## EUを直接消費してアンロックする単純な形にする（調査・派遣と同じコスト構造で揃える）。
-## ブランチは research.md「ブランチ構成」の「宇宙特有技術」に対応する。
+## EUを直接消費して開発する単純な形にする（調査・派遣と同じコスト構造で揃える）。
+##
+## 用語の整理（ユーザー合意）：
+## 「アンロック」＝この技術を開発できる状態かどうか（requiresの前提レベルを満たしているか）。
+## 「開発」＝実際にLv0→Lv1等、1段階レベルを上げる行動そのもの。
+## requiresが空の技術（ワープドライブ等）は前提条件が無いため最初からアンロック状態にあり、
+## 開発（Lv0→Lv1）だけがコストを要する行動になる。
 
-signal tech_unlocked(tech_id: String)
+signal tech_developed(tech_id: String, new_level: int)
 
+## levels: [{cost, ...効果...}, ...]。配列のインデックス0がLv1の内容（Lv0は「未開発」で
+## 効果を持たない）。requires: [{tech_id, min_level}, ...]。
 const TECH := {
 	"warp_short": {
 		"id": "warp_short", "name": "短距離ワープドライブ",
 		"desc": "軌道差による移動日数を短縮する（宇宙特有技術ブランチ）。既に移動中のミッションには影響しない。",
-		"cost": 5000.0,
-		"travel_time_mult": 0.6,
+		"requires": [],
+		"levels": [
+			{"cost": 5000.0, "travel_time_mult": 0.6},
+		],
+	},
+	"fungal_reinforce": {
+		"id": "fungal_reinforce", "name": "菌強化",
+		"desc": "全株の耐性値を底上げし、適合率を上げやすくする（菌種ブランチ）。Lv3でスノーライン以遠の天体にも追加ボーナスが掛かり、実用的な生息が可能になる。",
+		"requires": [],
+		"levels": [
+			{"cost": 2000.0, "resistance_mult": 1.15},
+			{"cost": 4000.0, "resistance_mult": 1.3},
+			{"cost": 7000.0, "resistance_mult": 1.45, "snow_line_bonus": 1.4},
+		],
 	},
 }
 
-var unlocked: Dictionary = {}  # tech_id -> true
+var levels: Dictionary = {}  # tech_id -> int（現在のレベル。未開発は0）
 
+func level_of(tech_id: String) -> int:
+	return int(levels.get(tech_id, 0))
+
+func max_level(tech_id: String) -> int:
+	return TECH.get(tech_id, {}).get("levels", []).size()
+
+## 前提技術のレベル条件を満たしているか（requiresが空なら常にtrue）。
 func is_unlocked(tech_id: String) -> bool:
-	return unlocked.get(tech_id, false)
-
-func can_unlock(tech_id: String) -> bool:
-	if is_unlocked(tech_id):
-		return false
 	var tech: Dictionary = TECH.get(tech_id, {})
 	if tech.is_empty():
 		return false
-	return Economy.total_eu >= tech.cost
-
-func unlock(tech_id: String) -> bool:
-	if not can_unlock(tech_id):
-		return false
-	if not Economy.spend(TECH[tech_id].cost):
-		return false
-	unlocked[tech_id] = true
-	tech_unlocked.emit(tech_id)
+	for req in tech.get("requires", []):
+		if level_of(req.tech_id) < req.min_level:
+			return false
 	return true
 
-## 移動日数短縮の合成倍率。将来複数の移動短縮技術が増えても掛け合わせで対応できるようにする。
-func travel_time_multiplier() -> float:
+func can_develop(tech_id: String) -> bool:
+	if not is_unlocked(tech_id):
+		return false
+	var next_level: int = level_of(tech_id) + 1
+	if next_level > max_level(tech_id):
+		return false
+	var cost: float = TECH[tech_id].levels[next_level - 1].cost
+	return Economy.total_eu >= cost
+
+## Lv0→Lv1のように1段階だけレベルを上げる。複数レベル一気に、はできない
+## （各段階でrequires・costを個別に判定させるため）。
+func develop(tech_id: String) -> bool:
+	if not can_develop(tech_id):
+		return false
+	var next_level: int = level_of(tech_id) + 1
+	var cost: float = TECH[tech_id].levels[next_level - 1].cost
+	if not Economy.spend(cost):
+		return false
+	levels[tech_id] = next_level
+	tech_developed.emit(tech_id, next_level)
+	return true
+
+## 現在のレベルのlevels[]エントリが`key`を持つ技術を全て掛け合わせる（同種の効果を持つ
+## 技術が将来増えても、個別に条件分岐を足さず対応できるようにする共通ヘルパー）。
+func _current_level_effect_product(key: String) -> float:
 	var mult: float = 1.0
-	for tech_id in unlocked:
-		var tech: Dictionary = TECH.get(tech_id, {})
-		if tech.has("travel_time_mult"):
-			mult *= float(tech.travel_time_mult)
+	for tech_id in TECH:
+		var lv: int = level_of(tech_id)
+		if lv <= 0:
+			continue
+		var level_data: Dictionary = TECH[tech_id].levels[lv - 1]
+		if level_data.has(key):
+			mult *= float(level_data[key])
 	return mult
 
+## 移動日数短縮の合成倍率（短距離ワープドライブ等）。
+func travel_time_multiplier() -> float:
+	return _current_level_effect_product("travel_time_mult")
+
+## 適合率算出時、株の耐性値に掛ける合成倍率（菌強化等）。Compat.total_compatibility()参照。
+func resistance_multiplier() -> float:
+	return _current_level_effect_product("resistance_mult")
+
+## スノーライン以遠の天体にのみ追加で掛かる合成倍率（菌強化Lv3等）。
+## Bodies.is_beyond_snow_line()と組み合わせてCompat.effective_compatibility()が使う。
+func snow_line_bonus_multiplier() -> float:
+	return _current_level_effect_product("snow_line_bonus")
+
 func get_save_state() -> Dictionary:
-	return {"unlocked": unlocked.keys()}
+	return {"levels": levels}
 
 func load_save_state(data: Dictionary) -> void:
-	unlocked.clear()
-	for tech_id in data.get("unlocked", []):
-		unlocked[tech_id] = true
+	levels = data.get("levels", {}).duplicate()

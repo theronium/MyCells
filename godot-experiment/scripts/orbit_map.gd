@@ -13,8 +13,9 @@ const RING_COLOR := Color(0.918, 0.906, 0.961, 0.08)
 const SUN_COLOR := Color(0.890, 0.635, 0.302)
 const PLANET_CORE_COLOR := Color(0.290, 0.671, 0.620)
 ## スノーライン（environment.md「組成」の境界の目安、火星〜小惑星帯の間）を破線円で表示する。
-## 恒星系マップ専用の固定半径で、天体ではないので_dots/_orbiter_nodesには参加しない。
-const SNOW_LINE_RADIUS := 210.0
+## 恒星系マップ専用の描画で、天体ではないので_dots/_orbiter_nodesには参加しない。
+## 半径そのものはBodies.SNOW_LINE_RADIUS（Compat側の菌強化Lv3ボーナス判定と共有するため
+## データ層に置いてある）を参照する。
 const SNOW_LINE_COLOR := Color(0.475, 0.745, 0.929, 0.45)
 const SNOW_LINE_DASH_DEG := 6.0
 const SNOW_LINE_GAP_DEG := 4.0
@@ -197,7 +198,7 @@ func _draw_snow_line() -> void:
 	while angle < 360.0:
 		var from_rad: float = deg_to_rad(angle)
 		var to_rad: float = deg_to_rad(min(angle + SNOW_LINE_DASH_DEG, 360.0))
-		draw_arc(Vector2.ZERO, SNOW_LINE_RADIUS, from_rad, to_rad, 6, SNOW_LINE_COLOR, 1.5)
+		draw_arc(Vector2.ZERO, Bodies.SNOW_LINE_RADIUS, from_rad, to_rad, 6, SNOW_LINE_COLOR, 1.5)
 		angle += SNOW_LINE_DASH_DEG + SNOW_LINE_GAP_DEG
 
 func _add_body(body: Dictionary, radius_override: float = -1.0, months_override: float = -1.0) -> void:

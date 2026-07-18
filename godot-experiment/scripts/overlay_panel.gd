@@ -162,23 +162,29 @@ func _render_save_list(with_load_button: bool) -> void:
 		content.add_child(row)
 
 ## design/research.md「ブランチ構成」の最小実装。研究蓄積システムは未実装で、まずは
-## EUを直接消費してアンロックする単純な形（Research.gd参照）。
+## EUを直接消費して開発する単純な形（Research.gd参照）。
+## 見た目（アイコン・レベルバー）は後回しでよいとの合意のため、現状はテキストのみ。
 func show_tech_tree() -> void:
 	header_title.text = "技術ツリー"
 	_clear_content()
 	for tech_id in Research.TECH:
 		var tech: Dictionary = Research.TECH[tech_id]
-		var unlocked: bool = Research.is_unlocked(tech_id)
-		_add_label("%s -- %s" % [tech.name, "解放済み" if unlocked else "未解放（%d EU）" % int(tech.cost)])
+		var lv: int = Research.level_of(tech_id)
+		var max_lv: int = Research.max_level(tech_id)
+		_add_label("%s -- Lv%d/%d" % [tech.name, lv, max_lv])
 		_add_label(tech.desc, true)
-		if not unlocked:
-			var unlock_btn := UiStyle.make_link("研究する")
-			unlock_btn.disabled = not Research.can_unlock(tech_id)
-			unlock_btn.pressed.connect(func():
-				Research.unlock(tech_id)
-				show_tech_tree()
-			)
-			content.add_child(unlock_btn)
+		if lv < max_lv:
+			if Research.is_unlocked(tech_id):
+				var cost: float = tech.levels[lv].cost
+				var develop_btn := UiStyle.make_link("開発する（%d EU）" % int(cost))
+				develop_btn.disabled = not Research.can_develop(tech_id)
+				develop_btn.pressed.connect(func():
+					Research.develop(tech_id)
+					show_tech_tree()
+				)
+				content.add_child(develop_btn)
+			else:
+				_add_label("（未アンロック：前提技術が必要）")
 		content.add_child(HSeparator.new())
 	visible = true
 
