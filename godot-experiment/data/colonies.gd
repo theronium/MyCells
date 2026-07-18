@@ -19,11 +19,23 @@ const TERRAFORM_PROGRESS_PER_MONTH := 0.6  # mod=1.0（適合率80%以上）時�
 
 var colonies: Dictionary = {}  # body_id -> {"species": [{key, label, population}, ...]}
 
+## 初回派遣・増援どちらもこれで受ける。既にコロニーがあれば新規株を追加し、
+## 既存株が再送されたらpopulationを合算する（丸ごと上書きはしない）。
 func start_colony(body_id: String, species_keys: Array, species_labels: Array) -> void:
-	var species: Array = []
+	if not colonies.has(body_id):
+		colonies[body_id] = {"species": []}
+	var species: Array = colonies[body_id].species
 	for i in range(species_keys.size()):
-		species.append({"key": species_keys[i], "label": species_labels[i], "population": INITIAL_POP})
-	colonies[body_id] = {"species": species}
+		var key: String = species_keys[i]
+		var existing = null
+		for entry in species:
+			if entry.key == key:
+				existing = entry
+				break
+		if existing != null:
+			existing.population += INITIAL_POP
+		else:
+			species.append({"key": key, "label": species_labels[i], "population": INITIAL_POP})
 
 func has_colony(body_id: String) -> bool:
 	return colonies.has(body_id)

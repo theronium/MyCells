@@ -76,22 +76,6 @@ design/events.mdに設計はあるが未実装。`overlay_panel.gd`と同様の
   選択肢と効果）のテーブルを持たせ、`Colonies.monthly_tick()`と同じタイミングで
   判定するのが自然
 
-## 定着済み天体への追加派遣（補強）
-
-現状、天体は`status`が`Bodies.COLONIZED_STATUSES`（healthy/warning/origin）に入ると
-`detail_panel.gd`の派遣ボタンが恒久的に消え、以後その天体には二度と菌を送れない
-（初回派遣が一発勝負になっている）。金星・エウロパのように最初から定着済み扱いの
-天体も同様で、「既に運用中の天体に別の株を追加で送って強化する」手段が無い。
-
-- UI：`_update_action_button()`の`elif not Bodies.COLONIZED_STATUSES.has(body.status)`
-  という「未定着の間だけ派遣可」の条件を緩め、定着済みでも「増援を送る」的な
-  ボタンを出す
-- データ：`Colonies.start_colony(body_id, keys, labels)`は`colonies[body_id]`を
-  丸ごと上書きする実装なので、そのまま使うと既存コロニーの個体数・種構成が消える。
-  既存の`species`配列に対して「同じ株ならpopulationを合算、新しい株なら追加」の
-  マージ処理が必要
-- 派遣コストは初回と同じ（株数比例）で良さそうだが、要検討
-
 ## 提案（Stellaris風の機能・要検討）
 
 ユーザーから聞かれて追加した候補。実装するかは要相談。

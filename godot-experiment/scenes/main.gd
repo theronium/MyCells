@@ -141,8 +141,12 @@ func _on_mission_completed(target_id: String, kind: String, species_keys: Array)
 		var labels: Array = []
 		for key in species_keys:
 			labels.append(Strains.find(key).get("label", key))
-		Bodies.mark_colonized(target_id, "・".join(labels))
+		var is_reinforcement: bool = Colonies.has_colony(target_id)
 		Colonies.start_colony(target_id, species_keys, labels)
+		if is_reinforcement:
+			Bodies.mark_reinforced(target_id, "・".join(labels))
+		else:
+			Bodies.mark_colonized(target_id, "・".join(labels))
 
 	orbit_map.refresh_dot(target_id)
 	if detail_panel.is_relevant(target_id):

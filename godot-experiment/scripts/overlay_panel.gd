@@ -110,7 +110,8 @@ func _purpose_meaning(code: String) -> String:
 ## （mechanics.md「胞子の封入ルール」）。コストは選んだ株数に比例するため、確認ボタンの
 ## 表示をチェック状態が変わるたびに更新する。
 func show_species_picker(body: Dictionary) -> void:
-	header_title.text = "%s へ送る菌種を選択（複数選択可）" % body.name
+	var verb: String = "増援する" if Bodies.COLONIZED_STATUSES.has(body.status) else "送る"
+	header_title.text = "%s へ%s菌種を選択（複数選択可）" % [body.name, verb]
 	_clear_content()
 
 	var ranked: Array = []

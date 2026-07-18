@@ -103,7 +103,12 @@ func _update_action_button(body: Dictionary) -> void:
 		action_button.visible = true
 		_bind_action(request_dispatch)
 	else:
-		action_button.visible = false
+		# 定着済みでも、別株の追加や既存株の増強のために引き続き派遣できる
+		action_button.text = "増援を送る（1株あたり%d EU・%d日）" % [
+			int(Missions.DISPATCH_COST), Missions.calc_travel_days(Bodies.get_orbit_months(body))
+		]
+		action_button.visible = true
+		_bind_action(request_dispatch)
 
 const AXIS_ORDER := ["temp", "pressure", "gravity", "radiation", "acid"]
 
@@ -255,9 +260,9 @@ func _render_list(container: VBoxContainer, items: Array, header_format: String)
 			status_label2.text = "移動中(残%d日)" % mission.days_left
 			row.add_child(status_label2)
 		elif Bodies.COLONIZED_STATUSES.has(item.status):
-			var done_label := Label.new()
-			done_label.text = "定着済"
-			row.add_child(done_label)
+			var reinforce_btn := UiStyle.make_link("増援を送る")
+			reinforce_btn.pressed.connect(func(): request_dispatch.emit(item))
+			row.add_child(reinforce_btn)
 		elif not item.get("explored", true):
 			var survey_btn := UiStyle.make_link("調査船を送る")
 			survey_btn.pressed.connect(func(): request_survey.emit(item))

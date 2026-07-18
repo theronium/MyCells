@@ -420,3 +420,11 @@ static func mark_colonized(id: String, species_label: String) -> void:
 	body["status"] = "healthy"
 	body["explored"] = true
 	body["info"] = "%s を定着させた（%s）。継続的な運用にはさらなる投資が必要。" % [species_label, comp_note]
+
+## 既に定着済みの天体への増援。mark_colonized()と違い、既存のstatus/explored等はそのままにする
+## （既に定着済みという事実は変わらないため、初回定着扱いのテキストで上書きしない）。
+static func mark_reinforced(id: String, species_label: String) -> void:
+	var body: Dictionary = find_body(id)
+	if body.is_empty():
+		return
+	body["info"] = "%s を増援として送り込んだ。" % species_label
