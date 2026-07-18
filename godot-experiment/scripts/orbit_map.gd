@@ -12,6 +12,12 @@ signal view_changed(view_label: String, is_moon_view: bool)
 const RING_COLOR := Color(0.918, 0.906, 0.961, 0.08)
 const SUN_COLOR := Color(0.890, 0.635, 0.302)
 const PLANET_CORE_COLOR := Color(0.290, 0.671, 0.620)
+## スノーライン（environment.md「組成」の境界の目安、火星〜小惑星帯の間）を破線円で表示する。
+## 恒星系マップ専用の固定半径で、天体ではないので_dots/_orbiter_nodesには参加しない。
+const SNOW_LINE_RADIUS := 210.0
+const SNOW_LINE_COLOR := Color(0.475, 0.745, 0.929, 0.45)
+const SNOW_LINE_DASH_DEG := 6.0
+const SNOW_LINE_GAP_DEG := 4.0
 const BASE_MONTH_DURATION := 180.0  # 秒。等速(x1)時に1か月分進むのにかかる実時間
 const DAYS_PER_MONTH := 30
 const MONTHS_PER_YEAR := 12
@@ -30,6 +36,10 @@ var zoom_level: float = 1.0
 var _orbiter_nodes: Array = []  # [{node: Node2D, speed: float, radius: float}]
 var _dots: Array = []           # [{body: Dictionary, dot: Node2D, orbiter: Node2D}] クリック・ラベル対象
 var _belt_decor: Array = []     # 小惑星帯の非インタラクティブな装飾ドット（静止）
+## 馬蹄型軌道ペア（Bodies.HORSESHOE_PAIRS）の描画状態。
+## [{dot_a, dot_b, radius, amplitude_rad, swap_speed}]
+var _horseshoe_entries: Array = []
+var _horseshoe_time: float = 0.0
 var _selected_id: String = ""
 var _base_center: Vector2 = Vector2.ZERO
 var _day_progress: float = 0.0
@@ -70,6 +80,11 @@ func _process(delta: float) -> void:
 		orb.node.rotation += scaled_delta * orb.speed
 	for entry in _dots:
 		entry.dot.rotation = -entry.orbiter.rotation
+	_horseshoe_time += scaled_delta
+	for hp in _horseshoe_entries:
+		var sep: float = hp.amplitude_rad * sin(_horseshoe_time * hp.swap_speed)
+		hp.dot_a.position = Vector2(0, -hp.radius).rotated(sep * 0.5)
+		hp.dot_b.position = Vector2(0, -hp.radius).rotated(-sep * 0.5)
 	_update_ships()
 	# 残り日数・調査中バッジなどミッション進行に伴う見た目は、日付が進んだフレームでのみ再計算する
 	if advanced:
@@ -102,11 +117,21 @@ func show_moon_view(planet_id: String) -> void:
 	_center_is_planet = true
 	_return_to_id = planet_id
 	var layout: Dictionary = Bodies.MOON_LAYOUT.get(planet_id, {})
+	# 馬蹄型軌道ペアの2天体は通常のレイアウトループから除外し、_add_horseshoe_pair()で
+	# 専用に描画する（固定半径・固定公転ではなく角度差が振動するため）。
+	var pair: Dictionary = Bodies.HORSESHOE_PAIRS.get(planet_id, {})
 	var i := 0
 	for moon in planet.get("moons", []):
+		if not pair.is_empty() and moon.id in [pair.a_id, pair.b_id]:
+			continue
 		var lay: Dictionary = layout.get(moon.id, {"orbit_radius": 60.0 + i * 40.0, "orbit_months": 1.0 + i * 2.0})
 		_add_body(moon, lay.orbit_radius, lay.orbit_months)
 		i += 1
+	if not pair.is_empty():
+		var moon_a: Dictionary = Bodies.find_body(pair.a_id)
+		var moon_b: Dictionary = Bodies.find_body(pair.b_id)
+		if not moon_a.is_empty() and not moon_b.is_empty():
+			_add_horseshoe_pair(moon_a, moon_b, pair)
 	print("[orbit_map] moon view (", planet_id, ") ready. dots=", _dots.size())
 	select_first()
 	view_changed.emit("%s圏" % planet.name, true)
@@ -118,6 +143,7 @@ func _clear_view() -> void:
 	_orbiter_nodes.clear()
 	_dots.clear()
 	_belt_decor.clear()
+	_horseshoe_entries.clear()
 	for uid in _ship_markers.keys():
 		_ship_markers[uid].queue_free()
 	_ship_markers.clear()
@@ -160,8 +186,19 @@ func _draw() -> void:
 	draw_circle(Vector2.ZERO, 16.0, PLANET_CORE_COLOR if _center_is_planet else SUN_COLOR)
 	for orb in _orbiter_nodes:
 		draw_arc(Vector2.ZERO, orb.radius, 0.0, TAU, 64, RING_COLOR, 1.0)
+	# 衛星ビュー（惑星中心）では組成の目安としての意味を持たないため描画しない
+	if not _center_is_planet:
+		_draw_snow_line()
 	for p in _belt_decor:
 		draw_circle(p, 1.5, Color(0.561, 0.545, 0.659, 0.5))
+
+func _draw_snow_line() -> void:
+	var angle := 0.0
+	while angle < 360.0:
+		var from_rad: float = deg_to_rad(angle)
+		var to_rad: float = deg_to_rad(min(angle + SNOW_LINE_DASH_DEG, 360.0))
+		draw_arc(Vector2.ZERO, SNOW_LINE_RADIUS, from_rad, to_rad, 6, SNOW_LINE_COLOR, 1.5)
+		angle += SNOW_LINE_DASH_DEG + SNOW_LINE_GAP_DEG
 
 func _add_body(body: Dictionary, radius_override: float = -1.0, months_override: float = -1.0) -> void:
 	var radius: float = radius_override if radius_override > 0.0 else float(body.orbit_radius)
@@ -193,6 +230,31 @@ func _add_body(body: Dictionary, radius_override: float = -1.0, months_override:
 				var tdot := _make_dot(trojan_body, orbiter, offset_pos, true)
 				_dots.append({"body": trojan_body, "dot": tdot, "orbiter": orbiter})
 
+## 馬蹄型軌道の疑似近似（Bodies.HORSESHOE_PAIRS参照・厳密な三体力学ではない）。
+## 共有オービターを平均角速度で回しつつ、2天体間の角度差だけを_process()側で
+## 別途振動させる（振動が0付近＝接近、折り返しごとに前後関係が入れ替わる見た目になる）。
+func _add_horseshoe_pair(body_a: Dictionary, body_b: Dictionary, pair: Dictionary) -> void:
+	var radius: float = pair.orbit_radius
+	var months: float = pair.orbit_months
+
+	var orbiter := Node2D.new()
+	orbiter.name = "Orbiter_horseshoe_%s_%s" % [body_a.id, body_b.id]
+	orbiter.rotation = randf() * TAU
+	add_child(orbiter)
+	var speed: float = TAU / (months * BASE_MONTH_DURATION)
+	_orbiter_nodes.append({"node": orbiter, "speed": speed, "radius": radius})
+
+	var dot_a := _make_dot(body_a, orbiter, Vector2(0, -radius), false)
+	var dot_b := _make_dot(body_b, orbiter, Vector2(0, -radius), false)
+	_dots.append({"body": body_a, "dot": dot_a, "orbiter": orbiter})
+	_dots.append({"body": body_b, "dot": dot_b, "orbiter": orbiter})
+
+	var swap_speed: float = TAU / (float(pair.swap_period_months) * BASE_MONTH_DURATION)
+	_horseshoe_entries.append({
+		"dot_a": dot_a, "dot_b": dot_b, "radius": radius,
+		"amplitude_rad": deg_to_rad(float(pair.separation_amplitude_deg)), "swap_speed": swap_speed,
+	})
+
 func _make_dot(body: Dictionary, orbiter: Node2D, local_pos: Vector2, is_trojan: bool) -> Node2D:
 	var dot := Node2D.new()
 	dot.set_script(load("res://scripts/planet_dot.gd"))
@@ -221,10 +283,11 @@ func _apply_badges(dot: Node2D, body: Dictionary, mission = null) -> void:
 	var deficit: bool = body.eu != null and body.eu < 0
 	# 調査ミッションが進行中の間は「未調査❓」を出さない（既に調査に向かっているため）
 	var unexplored: bool = not body.get("explored", true) and mission == null
-	# 未調査でも／未定着でもない「調査済・未定着」だけに🔍を出す（群自体・定着済天体・
-	# has_moons=trueの集約ノード＝木星本体のような「個別には定着できない天体」は対象外）
+	# 未調査でも／未定着でもない「調査済・未定着」だけに🔍を出す（群自体は対象外。
+	# has_moons=trueの惑星本体（木星等）は大気圏拠点として派遣対象になるため、
+	# 他の天体と同様に未定着なら🔍を出す）
 	var surveyed: bool = body.get("explored", true) and mission == null \
-		and not Bodies.is_swarm(body.id) and not body.get("has_moons", false) \
+		and not Bodies.is_swarm(body.id) \
 		and not Bodies.COLONIZED_STATUSES.has(body.status)
 	dot.set_badges(body.get("purpose", ""), deficit, body.get("has_moons", false), unexplored, surveyed)
 

@@ -85,11 +85,9 @@ func _update_action_button(body: Dictionary) -> void:
 		_bind_action(request_survey)
 		return
 
-	if body.get("has_moons", false):
-		# 惑星本体（固体面なし等）は調査/派遣の対象にしない。操作は衛星側で行う
-		action_button.visible = false
-		return
-
+	# has_moons=trueの惑星本体（木星等）も、大気圏内の浮遊菌糸拠点として派遣対象にできる
+	# （固体面が無いだけで、衛星ビューでの個別開拓と並行して運用可能。衛星ビューへの導線は
+	# _update_moon_view_button()が別途出す）。
 	if not body.get("explored", true):
 		action_button.text = "調査船を送る（%d EU・%d日）" % [
 			int(Missions.SURVEY_COST), Missions.calc_travel_days(Bodies.get_orbit_months(body))

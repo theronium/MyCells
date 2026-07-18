@@ -88,6 +88,13 @@ const AXIS_CLASSES := {
 		"radiation": [20, 35], "acid": [0, 10], "atmosphere_type": "thin_co2", "thermal_leaning": "cold",
 		"composition_weights": {"metal": 0.25, "rock": 0.6, "ice": 0.15},  # 酸化鉄岩石主体、極冠に氷
 	},
+	# フォボス・ダイモスは火星本体と違い大気を持たず（真空）、捕獲小惑星説が有力なため
+	# 火星よりC型小惑星に近い組成を想定。極小天体のため重力影響値はほぼ上限に近い。
+	"martian_moon": {
+		"temp": [25, 45], "pressure": [88, 96], "gravity": [96, 99],
+		"radiation": [15, 30], "acid": [0, 8], "atmosphere_type": "vacuum", "thermal_leaning": "cold",
+		"composition_weights": {"metal": 0.15, "rock": 0.55, "ice": 0.3},
+	},
 	"jovian_inner": {
 		"temp": [40, 60], "pressure": [85, 95], "gravity": [85, 95],
 		"radiation": [90, 100], "acid": [10, 20], "atmosphere_type": "vacuum", "thermal_leaning": "hot",
@@ -108,6 +115,19 @@ const AXIS_CLASSES := {
 		"radiation": [15, 25], "acid": [0, 5], "atmosphere_type": "vacuum", "thermal_leaning": "cold",
 		"composition_weights": {"metal": 0.05, "rock": 0.35, "ice": 0.6},  # D型・P型（炭素質）が大半
 	},
+	"kuiper": {
+		"temp": [35, 55], "pressure": [88, 97], "gravity": [90, 98],
+		"radiation": [10, 25], "acid": [0, 5], "atmosphere_type": "vacuum", "thermal_leaning": "cold",
+		"composition_weights": {"metal": 0.02, "rock": 0.13, "ice": 0.85},  # 太陽系最遠部、氷天体がほぼ全て
+	},
+	# タイタンは土星の他の氷衛星（jovian_outerを流用）と違い、濃い窒素・メタン大気を持つため
+	# 専用クラスを設ける。気圧は実際の値（約1.45atm）が地球に近く低めな一方、
+	# 気温は地球圏基準から大きく外れるため過酷寄りの表示になる。
+	"titan": {
+		"temp": [30, 40], "pressure": [3, 12], "gravity": [80, 90],
+		"radiation": [5, 15], "acid": [10, 25], "atmosphere_type": "thick_toxic", "thermal_leaning": "cold",
+		"composition_weights": {"ice": 0.7, "rock": 0.25, "metal": 0.05},
+	},
 }
 
 ## 未調査の既知天体id → AXIS_CLASSESのキー。discover_new_body()の群はswarm_id自体を
@@ -115,6 +135,15 @@ const AXIS_CLASSES := {
 const AXIS_CLASS_BY_ID := {
 	"mercury": "mercury", "mars": "mars",
 	"io": "jovian_inner", "ganymede": "jovian_outer", "callisto": "jovian_outer",
+	"janus": "jovian_outer", "epimetheus": "jovian_outer",
+	"mimas": "jovian_outer", "enceladus": "jovian_outer", "rhea": "jovian_outer",
+	"iapetus": "jovian_outer", "titan": "titan",
+	"miranda": "jovian_outer", "ariel": "jovian_outer", "umbriel": "jovian_outer",
+	"titania": "jovian_outer", "oberon": "jovian_outer",
+	"triton": "jovian_outer",
+	"pluto": "kuiper", "charon": "kuiper",
+	"phobos": "martian_moon", "deimos": "martian_moon",
+	"ceres": "belt",
 }
 
 ## static var（constではない）：Godot 4はconstのDictionary/Array literalを自動的に
@@ -146,8 +175,25 @@ static var BODIES := [
 	},
 	{
 		"id": "mars", "name": "火星", "orbit_radius": 190.0, "orbit_months": 22.6,
-		"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+		"status": "uncolonized", "eu": null, "purpose": "", "explored": false, "has_moons": true,
 		"info": "未調査。組成・環境が判明していない。",
+		"moons": [
+			{
+				"id": "phobos", "name": "フォボス", "host_id": "mars",
+				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+				"info": "未調査。捕獲小惑星説が有力な、火星に最も近い衛星と推測される。",
+			},
+			{
+				"id": "deimos", "name": "ダイモス", "host_id": "mars",
+				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+				"info": "未調査。フォボスよりさらに小さい、火星の外側の衛星と推測される。",
+			},
+		],
+	},
+	{
+		"id": "ceres", "name": "ケレス", "orbit_radius": 240.0, "orbit_months": 55.3,
+		"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+		"info": "未調査。小惑星帯唯一の準惑星、水を含む地殻を持つと推測される。",
 	},
 	{
 		"id": "belt", "name": "小惑星帯", "orbit_radius": 240.0, "orbit_months": 45.0,
@@ -157,13 +203,15 @@ static var BODIES := [
 	},
 	{
 		"id": "jupiter", "name": "木星", "orbit_radius": 300.0, "orbit_months": 142.3,
-		# has_moons=trueの天体は個別に定着させられない集約ノード（衛星側で操作する）ため、
-		# 天体自身は独立したEU/用途を持たない（旧仕様ではeu=268の固定値を持っていたが、
-		# 「ガス採取はエウロパ経由」という説明文と矛盾していたため撤去。実際の産出は
-		# エウロパのColonies側計算に一本化した）。
+		# has_moons=trueの天体（固体面を持たないガス/氷惑星）も、衛星ビューでの個別開拓とは別に
+		# 大気圏内の浮遊菌糸拠点として直接派遣できる（Colonies/Economy側は天体idベースで完全に
+		# 汎用のため、他の天体と同じ扱いで動く。UI側の派遣ボタン表示だけが専用条件だった）。
+		# eu:nullは「まだ未定着」を表すだけで、他の未定着天体と同じ意味（旧仕様ではeu=268の
+		# 固定値を持っていたが「ガス採取はエウロパ経由」という説明文と矛盾していたため撤去した
+		# 経緯がある。今は木星自身にも派遣できるため矛盾は解消している）。
 		"status": "info", "eu": null, "purpose": "", "explored": true, "has_trojans": true,
 		"has_moons": true,
-		"info": "木星本体には固体面がなく、開拓は衛星単位で進む。ガス採取はエウロパ経由。",
+		"info": "木星本体に固体面はないが、大気圏内の浮遊菌糸拠点によるガス採取が可能。衛星単位の開拓も並行して進められる。",
 		"axes": {"temp": 30, "pressure": 95, "gravity": 0, "radiation": 95, "acid": 40},
 		"atmosphere_type": "thick_toxic", "thermal_leaning": "cold", "composition": "ice",
 		"moons": [
@@ -191,6 +239,115 @@ static var BODIES := [
 			},
 		],
 	},
+	{
+		"id": "saturn", "name": "土星", "orbit_radius": 370.0, "orbit_months": 353.5,
+		"status": "info", "eu": null, "purpose": "", "explored": true, "has_moons": true,
+		"info": "土星本体に固体面はないが、大気圏内の浮遊菌糸拠点運用が可能。環はまだ手つかずの資源帯。衛星単位の開拓も並行して進められる。",
+		"axes": {"temp": 35, "pressure": 90, "gravity": 0, "radiation": 60, "acid": 35},
+		"atmosphere_type": "thick_toxic", "thermal_leaning": "cold", "composition": "ice",
+		"moons": [
+			{
+				"id": "janus", "name": "ヤヌス", "host_id": "saturn",
+				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+				"info": "未調査。エピメテウスとほぼ同じ軌道を共有し、数年おきに軌道を入れ替える馬蹄型軌道の片割れと推測される。",
+			},
+			{
+				"id": "epimetheus", "name": "エピメテウス", "host_id": "saturn",
+				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+				"info": "未調査。ヤヌスとほぼ同じ軌道を共有し、数年おきに軌道を入れ替える馬蹄型軌道の片割れと推測される。",
+			},
+			{
+				"id": "mimas", "name": "ミマス", "host_id": "saturn",
+				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+				"info": "未調査。巨大クレーターが目立つ小型の氷衛星と推測される。",
+			},
+			{
+				"id": "enceladus", "name": "エンケラドゥス", "host_id": "saturn",
+				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+				"info": "未調査。氷火山による水噴出が観測されている氷衛星と推測される。",
+			},
+			{
+				"id": "rhea", "name": "レア", "host_id": "saturn",
+				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+				"info": "未調査。土星第二の大きさを持つ氷衛星と推測される。",
+			},
+			{
+				"id": "titan", "name": "タイタン", "host_id": "saturn",
+				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+				"info": "未調査。濃い窒素大気とメタンの海を持つ衛星と推測される。",
+			},
+			{
+				"id": "iapetus", "name": "イアペトゥス", "host_id": "saturn",
+				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+				"info": "未調査。両半球で明暗が極端に異なる氷衛星と推測される。",
+			},
+		],
+	},
+	{
+		"id": "uranus", "name": "天王星", "orbit_radius": 440.0, "orbit_months": 1008.2,
+		"status": "info", "eu": null, "purpose": "", "explored": true, "has_moons": true,
+		"info": "天王星本体に固体面はないが、大気圏内の浮遊菌糸拠点運用が可能。自転軸が大きく傾き、極端な季節変化を持つ。",
+		"axes": {"temp": 45, "pressure": 90, "gravity": 0, "radiation": 30, "acid": 30},
+		"atmosphere_type": "thick_toxic", "thermal_leaning": "cold", "composition": "ice",
+		"moons": [
+			{
+				"id": "miranda", "name": "ミランダ", "host_id": "uranus",
+				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+				"info": "未調査。断崖絶壁が入り組む複雑な地形を持つ衛星と推測される。",
+			},
+			{
+				"id": "ariel", "name": "アリエル", "host_id": "uranus",
+				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+				"info": "未調査。比較的明るい氷質の地表を持つ衛星と推測される。",
+			},
+			{
+				"id": "umbriel", "name": "ウンブリエル", "host_id": "uranus",
+				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+				"info": "未調査。天王星の衛星の中でも特に暗い地表を持つと推測される。",
+			},
+			{
+				"id": "titania", "name": "チタニア", "host_id": "uranus",
+				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+				"info": "未調査。天王星最大の衛星、峡谷地形が広がると推測される。",
+			},
+			{
+				"id": "oberon", "name": "オベロン", "host_id": "uranus",
+				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+				"info": "未調査。天王星の衛星群の最外周、クレーターが目立つと推測される。",
+			},
+		],
+	},
+	{
+		"id": "neptune", "name": "海王星", "orbit_radius": 510.0, "orbit_months": 1977.5,
+		"status": "info", "eu": null, "purpose": "", "explored": true, "has_moons": true,
+		"info": "海王星本体に固体面はないが、大気圏内の浮遊菌糸拠点運用が可能。太陽系最速の風が吹き荒れる。",
+		"axes": {"temp": 50, "pressure": 90, "gravity": 0, "radiation": 25, "acid": 30},
+		"atmosphere_type": "thick_toxic", "thermal_leaning": "cold", "composition": "ice",
+		"moons": [
+			{
+				"id": "triton", "name": "トリトン", "host_id": "neptune",
+				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+				"info": "未調査。逆行軌道を持つ、カイパーベルト起源の捕獲天体と推測される。",
+			},
+		],
+	},
+	{
+		"id": "kuiper", "name": "カイパーベルト", "orbit_radius": 580.0, "orbit_months": 3200.0,
+		"kind": "belt", "is_swarm": true, "discovery_prefix": "KB", "discovery_counter": 0, "discovered": [],
+		"axis_class": "kuiper",
+		"status": "info", "eu": null, "purpose": "",
+		"info": "海王星以遠に広がる氷天体クラスター帯。調査のたびに新しい個別天体を発見できる。",
+	},
+	{
+		"id": "pluto", "name": "冥王星", "orbit_radius": 595.0, "orbit_months": 2977.1,
+		"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+		"info": "未調査。カイパーベルト内縁の準惑星、カロンとほぼ同サイズの二重天体を成すと推測される。",
+	},
+	{
+		"id": "charon", "name": "カロン", "orbit_radius": 600.0, "orbit_months": 2977.1,
+		"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+		"info": "未調査。冥王星とほぼ同サイズの衛星（準惑星）、共通重心は冥王星の外にあると推測される。",
+	},
 ]
 
 ## トロヤ群はhas_trojansを持つ天体の軌道に相乗りするため、専用の軌道半径・周期を持たない。
@@ -217,11 +374,45 @@ static var TROJAN_BODIES := {
 ## get_orbit_months()の輸送日数計算には影響しない（moonにはorbit_monthsキーを持たせず、
 ## host_id経由で親惑星の実軌道に解決させるため）。
 const MOON_LAYOUT := {
+	"mars": {
+		"phobos": {"orbit_radius": 45.0, "orbit_months": 0.4},
+		"deimos": {"orbit_radius": 70.0, "orbit_months": 0.9},
+	},
 	"jupiter": {
 		"io": {"orbit_radius": 60.0, "orbit_months": 1.0},
 		"europa": {"orbit_radius": 95.0, "orbit_months": 2.0},
 		"ganymede": {"orbit_radius": 135.0, "orbit_months": 4.0},
 		"callisto": {"orbit_radius": 180.0, "orbit_months": 9.0},
+	},
+	"saturn": {
+		"mimas": {"orbit_radius": 55.0, "orbit_months": 0.7},
+		"enceladus": {"orbit_radius": 75.0, "orbit_months": 1.0},
+		"rhea": {"orbit_radius": 105.0, "orbit_months": 1.8},
+		"titan": {"orbit_radius": 150.0, "orbit_months": 4.0},
+		"iapetus": {"orbit_radius": 205.0, "orbit_months": 12.0},
+	},
+	"uranus": {
+		"miranda": {"orbit_radius": 55.0, "orbit_months": 0.5},
+		"ariel": {"orbit_radius": 85.0, "orbit_months": 1.0},
+		"umbriel": {"orbit_radius": 115.0, "orbit_months": 1.4},
+		"titania": {"orbit_radius": 155.0, "orbit_months": 2.8},
+		"oberon": {"orbit_radius": 195.0, "orbit_months": 4.5},
+	},
+	"neptune": {
+		"triton": {"orbit_radius": 90.0, "orbit_months": 2.0},
+	},
+}
+
+## 馬蹄型軌道（共回転フレームでの疑似近似・厳密な三体力学ではない）。2天体がほぼ同じ半径を
+## 共有し、平均角度は通常の公転と同じ速度で進みつつ、2天体間の角度差だけが別途振動する
+## （振動が0に近い＝接近、折り返すたびに互いの前後関係が入れ替わる＝実際のヤヌス・
+## エピメテウスの軌道交換を模した見た目の演出）。該当する2天体はMOON_LAYOUTには含めず、
+## orbit_map.gdの_add_horseshoe_pair()が専用に描画する。
+const HORSESHOE_PAIRS := {
+	"saturn": {
+		"a_id": "janus", "b_id": "epimetheus",
+		"orbit_radius": 40.0, "orbit_months": 0.6, "swap_period_months": 8.0,
+		"separation_amplitude_deg": 160.0,
 	},
 }
 
@@ -347,7 +538,10 @@ static func discover_new_body(swarm_id: String) -> Dictionary:
 	var counter: int = int(swarm.get("discovery_counter", 0)) + 1
 	swarm["discovery_counter"] = counter
 	var prefix: String = swarm.get("discovery_prefix", "X")
-	var axis_class: String = "trojan" if swarm.has("host_id") else "belt"
+	# トロヤ群はhost_idを持つため自動的に"trojan"、それ以外の群（小惑星帯・カイパーベルト等）は
+	# 既定で"belt"にフォールバックしつつ、群自身がaxis_classを明示していればそちらを優先する
+	# （カイパーベルトは小惑星帯と同じ"belt"の組成・気候にしたくないため）。
+	var axis_class: String = swarm.get("axis_class", "trojan" if swarm.has("host_id") else "belt")
 	var comp_key: String = weighted_composition_key(axis_class)
 	var rolled: Dictionary = roll_axes(axis_class)
 	var new_id: String = "%s-%03d" % [prefix, counter]
