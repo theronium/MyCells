@@ -22,6 +22,10 @@ signal new_game_requested()
 @onready var tech_detail_status: Label = $TechDetailPopup/Margin/VBox/Status
 @onready var tech_detail_action_slot: VBoxContainer = $TechDetailPopup/Margin/VBox/ActionSlot
 
+## 技術ツリーの空白部分を左ドラッグした際、GraphEdit標準の矩形選択ではなく
+## パン（表示位置の移動）にするための状態（_on_tech_graph_gui_input参照）。
+var _tech_graph_panning := false
+
 func _ready() -> void:
 	close_button.pressed.connect(func():
 		visible = false
@@ -29,7 +33,56 @@ func _ready() -> void:
 	)
 	tech_detail_close.pressed.connect(tech_detail_popup.hide)
 	tech_graph.node_selected.connect(_on_tech_node_selected)
+	tech_graph.gui_input.connect(_on_tech_graph_gui_input)
+	tech_graph.show_menu = false  # ズーム・グリッド等のツールバーは初期状態のままでよく、UIを増やさない
+	## GraphEditは既に選択済みのノードを再クリックしてもnode_selectedを再発火しない
+	## （選択状態が変化しないため）。詳細ポップアップを閉じても選択状態はそのまま残るので、
+	## 同じノードをもう一度クリックしても2回目以降は詳細が開けなくなる不具合があった。
+	## ポップアップが閉じたタイミング（閉じるボタン・外側クリックどちらでも発火する
+	## popup_hideを使う）で選択解除し、次のクリックで必ずnode_selectedが飛ぶようにする。
+	tech_detail_popup.popup_hide.connect(_deselect_tech_graph_nodes)
 	visible = false
+
+func _deselect_tech_graph_nodes() -> void:
+	for child in tech_graph.get_children():
+		if child is GraphNode and child.selected:
+			child.selected = false
+
+## GraphEditは空白部分の左ドラッグ＝矩形選択がデフォルト（パンは中クリックドラッグのみ）。
+## ノードを見るだけのブラウザ用途では矩形選択に意味が無く、パン操作の方が自然なため、
+## 空白部分の左ドラッグを乗っ取ってパンとして扱う。set_input_as_handled()でGraphEdit
+## 本来の矩形選択処理に渡さないようにするのが肝（参照：Godotフォーラム「GraphEditorの
+## 矩形選択を無効化する方法」）。
+##
+## 押下位置にノードがある場合は何もせず素通しする（handled扱いにしない）──ここを
+## 無条件にhandled扱いにすると、GraphEdit本来のノードクリック＝選択処理まで潰してしまい、
+## node_selectedが発火せず詳細ポップアップが開かない・開発ボタンが押せない不具合になる。
+func _on_tech_graph_gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_tech_graph_panning = _tech_graph_node_at(event.position) == null
+			if _tech_graph_panning:
+				get_viewport().set_input_as_handled()
+		else:
+			if _tech_graph_panning:
+				get_viewport().set_input_as_handled()
+			_tech_graph_panning = false
+	elif event is InputEventMouseMotion and _tech_graph_panning:
+		tech_graph.scroll_offset -= event.relative / tech_graph.zoom
+		get_viewport().set_input_as_handled()
+
+## posにGraphNodeが重なっているか（GraphFrameは背景装飾のみで判定対象に含めない。
+## フレーム内の空白は引き続きパン操作の対象にするため）。
+func _tech_graph_node_at(pos: Vector2) -> GraphElement:
+	for child in tech_graph.get_children():
+		if child is GraphNode:
+			var rect := Rect2(
+				(child.position_offset - tech_graph.scroll_offset) * tech_graph.zoom,
+				child.size * tech_graph.zoom
+			)
+			if rect.has_point(pos):
+				return child
+	return null
 
 ## テキスト一覧表示（技術ツリー以外の全画面）に戻す共通リセット。技術ツリーだけは
 ## show_tech_tree()内でtech_graphに切り替え直す。
@@ -240,6 +293,7 @@ func _build_tech_graph() -> void:
 		frame.tint_color = branch.color
 		frame.position_offset = Vector2(col_x, 0)
 		frame.size = Vector2(col_width, top_margin + techs_in_branch.size() * row_height)
+		frame.draggable = false  # 固定レイアウトの背景装飾。ドラッグでずれる必要は無い
 		tech_graph.add_child(frame)
 
 		for i in range(techs_in_branch.size()):
@@ -264,6 +318,11 @@ func _make_tech_graph_node(tech_id: String) -> GraphNode:
 	gnode.name = tech_id
 	gnode.title = tech.name
 	gnode.size = Vector2(220, 90)
+	## ドラッグ可能のままだと、クリックでnode_selectedが飛んで詳細ポップアップが開いた
+	## 時点でマウスボタンがまだ押されている扱いのままになり、ポップアップに以後の入力を
+	## 奪われてGraphEdit側がボタンリリースを受け取れず、ノードがマウス追従し続けたまま
+	## 固まる不具合があった。固定レイアウトなのでドラッグできる必要が無く、丸ごと無効化する。
+	gnode.draggable = false
 
 	var status_label := Label.new()
 	status_label.text = _tech_status_text(tech_id, lv, max_lv)
