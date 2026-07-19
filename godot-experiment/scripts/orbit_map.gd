@@ -158,6 +158,18 @@ func _find_dot_for(id: String) -> Node2D:
 		return _find_dot_for(body.host_id)
 	return null
 
+## _find_dot_for()と同じ解決規則（今のビューに無ければhost_idを辿る）だが、
+## Nodeではなくidを返す。船マーカークリック時、目的地が今のビューに存在しない衛星等でも
+## select_body()に渡せるよう（例：太陽系マップで木星の衛星宛の船をクリック→木星を選択）。
+func _resolve_visible_id(id: String) -> String:
+	for entry in _dots:
+		if entry.body.id == id:
+			return id
+	var body: Dictionary = Bodies.find_body(id)
+	if body.has("host_id"):
+		return _resolve_visible_id(body.host_id)
+	return ""
+
 func _update_ships() -> void:
 	var seen_uids: Dictionary = {}
 	var origin_dot: Node2D = _find_dot_for("chronos")
@@ -315,15 +327,36 @@ func _unhandled_input(event: InputEvent) -> void:
 				pan_offset = _pan_start + drag_delta
 				_apply_position()
 
+## 天体の点・移動中の船マーカーの両方を対象に、一番近いものを選ぶ（両者はサイズが違うため
+## 同じCLICK_RADIUSで公平に比較する）。船をクリックした場合は「その船を選ぶ」UIが無いため、
+## 代わりに目的地の天体を選択する──目的地の詳細パネルには既にmission.days_left等の
+## 移動中表示があるため、これだけで「どこに向かっているか」が分かる。
 func _handle_click(world_click: Vector2) -> void:
 	var closest_id := ""
 	var closest_dist: float = CLICK_RADIUS * zoom_level
+	var closest_is_ship := false
 	for entry in _dots:
 		var dist: float = entry.dot.global_position.distance_to(world_click)
 		if dist < closest_dist:
 			closest_dist = dist
 			closest_id = entry.body.id
-	if closest_id != "":
+			closest_is_ship = false
+	for uid in _ship_markers:
+		var dist: float = _ship_markers[uid].global_position.distance_to(world_click)
+		if dist < closest_dist:
+			closest_dist = dist
+			closest_id = str(uid)
+			closest_is_ship = true
+
+	if closest_id == "":
+		return
+	if closest_is_ship:
+		var mission = Missions.find_by_uid(int(closest_id))
+		if mission != null:
+			var visible_id: String = _resolve_visible_id(mission.target_id)
+			if visible_id != "":
+				select_body(visible_id)
+	else:
 		select_body(closest_id)
 
 func _set_zoom(value: float) -> void:

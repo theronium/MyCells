@@ -23,6 +23,13 @@ func find_active(target_id: String):
 			return m
 	return null
 
+## orbit_map.gdの船マーカークリック判定用。マーカーはミッションuidで管理されているため。
+func find_by_uid(uid: int):
+	for m in active:
+		if m.uid == uid:
+			return m
+	return null
+
 func calc_travel_days(target_orbit_months: float) -> int:
 	var diff: float = abs(target_orbit_months - EARTH_ORBIT_MONTHS)
 	# 短距離ワープドライブ等（Research.travel_time_multiplier()）は軌道差分にのみ効く。
