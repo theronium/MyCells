@@ -39,62 +39,32 @@ static var CHAIN := [
 		"title": "チュートリアル：資源を掘る",
 		"body": "菌はエネルギーだけでなく、金属・レアメタルも産出できます。株ごとの得意分野が影響し、代謝株は資源採取が得意です。地球圏（起点）を選び、「増援を送る」で代謝株を送ってみましょう。",
 		"requires": "tutorial_02_dispatch_trojans", "target_id": "chronos",
-		## chronos限定にすると、プレイヤーが（venus_04を見越して）代謝株を先に金星へ
+		## chronos限定にすると、プレイヤーが（先の派遣を見越して）代謝株を先に金星・火星へ
 		## 直接送った場合にこのイベントだけ永久に未達成のまま残り、check_progress()が
-		## _active_idしか見ない実装と組み合わさって以降の金星・火星チェーン全体が
-		## 進まなくなる不具合があった。「任意の天体」まで緩めるとeuropa（最初から
-		## 代謝株コロニーが稼働中）で即達成になりチュートリアルとして機能しなくなるため、
-		## chronos（指示通り）とvenus（venus_04を見越して先に送った場合）だけを見る。
+		## _active_idしか見ない実装と組み合わさって以降のチェーン全体が進まなくなる
+		## 不具合があった。「任意の天体」まで緩めるとeuropa（最初から代謝株コロニーが
+		## 稼働中）で即達成になりチュートリアルとして機能しなくなるため、chronos（指示通り）と
+		## venus・mars（後続イベントを見越して先に送った場合）だけを見る。
 		"check": func() -> bool:
-			for target in ["chronos", "venus"]:
+			for target in ["chronos", "venus", "mars"]:
 				for entry in Colonies.get_colony(target).get("species", []):
 					if entry.key == "metabolism":
 						return true
 			return false,
 	},
 	{
-		"id": "venus_04_metabolism_dispatch",
-		"title": "金星テラフォーミング：菌を送り込む",
-		"body": "金星（高温・高圧・強酸性の3軸フル環境）を地球型に変えましょう。金星を選び、「増援を送る」で【必須】光合成株・代謝株・胞子株の3つを送ってください（適合率で見ると低く出ますが問題ありません）。既に定着している耐久株と合わせて胞子＋耐久＋代謝が揃うことで、高温・高圧・酸性への適応が始まります──胞子株が欠けると適応が一切始まらず、大気産生種・硫黄代謝種はどれだけ待っても発現しません。",
-		"requires": "tutorial_03_metal_production", "target_id": "venus",
-		"check": func() -> bool:
-			var keys: Array = []
-			for entry in Colonies.get_colony("venus").get("species", []):
-				keys.append(entry.key)
-			return "photo" in keys and "metabolism" in keys and "spore" in keys,
-	},
-	{
-		"id": "venus_05_species_emerged",
-		"title": "金星テラフォーミング：新種の発現を待つ",
-		"body": "定着を維持し続けると、条件が整った株から大気産生種（気温・気圧担当）と硫黄代謝種（酸性担当・EU/金属副収入）が発現します。時間経過（速度倍率を上げると早く進みます）で待ちましょう。",
-		"requires": "venus_04_metabolism_dispatch", "target_id": "venus",
-		"check": func() -> bool:
-			var keys: Array = []
-			for entry in Colonies.get_colony("venus").get("species", []):
-				keys.append(entry.key)
-			return "atmo_producer" in keys and "sulfur_metabolizer" in keys,
-	},
-	{
-		"id": "venus_06_terraform_complete",
-		"title": "金星テラフォーミング：完了",
-		"body": "気温・気圧・酸性が地球圏水準に収束し、金星が地球型大気になりました。",
-		"requires": "venus_05_species_emerged", "target_id": "venus",
-		"check": func() -> bool:
-			return Bodies.find_body("venus").get("atmosphere_type", "") == "earth_like",
-	},
-	{
-		"id": "mars_07_survey",
+		"id": "mars_04_survey",
 		"title": "火星テラフォーミング：調査",
-		"body": "金星の次は火星（希薄なCO2大気）です。火星を選び、「調査船を送る」を実行しましょう。",
-		"requires": "venus_06_terraform_complete", "target_id": "mars",
+		"body": "火星（希薄なCO2大気）からテラフォーミングを始めましょう。金星より軸影響値が全体的に低く、扱いやすい入門向けの天体です。火星を選び、「調査船を送る」を実行してください。",
+		"requires": "tutorial_03_metal_production", "target_id": "mars",
 		"check": func() -> bool:
 			return Bodies.find_body("mars").get("explored", false),
 	},
 	{
-		"id": "mars_08_dispatch",
+		"id": "mars_05_dispatch",
 		"title": "火星テラフォーミング：菌を送り込む",
-		"body": "火星に光合成株・胞子株・耐久株・代謝株の4株を送ってください（金星と同じく、複合適応が無いと個体数が増えても頭打ちになります）。",
-		"requires": "mars_07_survey", "target_id": "mars",
+		"body": "火星に光合成株・胞子株・耐久株・代謝株の4株を送ってください（複合適応が無いと個体数が増えても頭打ちになります）。",
+		"requires": "mars_04_survey", "target_id": "mars",
 		"check": func() -> bool:
 			var keys: Array = []
 			for entry in Colonies.get_colony("mars").get("species", []):
@@ -102,12 +72,42 @@ static var CHAIN := [
 			return "photo" in keys and "spore" in keys and "armor" in keys and "metabolism" in keys,
 	},
 	{
-		"id": "mars_09_terraform_complete",
+		"id": "mars_06_terraform_complete",
 		"title": "火星テラフォーミング：完了",
 		"body": "火星が地球型大気になりました。",
-		"requires": "mars_08_dispatch", "target_id": "mars",
+		"requires": "mars_05_dispatch", "target_id": "mars",
 		"check": func() -> bool:
 			return Bodies.find_body("mars").get("atmosphere_type", "") == "earth_like",
+	},
+	{
+		"id": "venus_07_metabolism_dispatch",
+		"title": "金星テラフォーミング：菌を送り込む",
+		"body": "火星の次は金星（高温・高圧・強酸性の3軸フル環境）です。金星を選び、「増援を送る」で【必須】光合成株・代謝株・胞子株の3つを送ってください（適合率で見ると低く出ますが問題ありません）。既に定着している耐久株と合わせて胞子＋耐久＋代謝が揃うことで、高温・高圧・酸性への適応が始まります──胞子株が欠けると適応が一切始まらず、大気産生種・硫黄代謝種はどれだけ待っても発現しません。",
+		"requires": "mars_06_terraform_complete", "target_id": "venus",
+		"check": func() -> bool:
+			var keys: Array = []
+			for entry in Colonies.get_colony("venus").get("species", []):
+				keys.append(entry.key)
+			return "photo" in keys and "metabolism" in keys and "spore" in keys,
+	},
+	{
+		"id": "venus_08_species_emerged",
+		"title": "金星テラフォーミング：新種の発現を待つ",
+		"body": "定着を維持し続けると、条件が整った株から大気産生種（気温・気圧担当）と硫黄代謝種（酸性担当・EU/金属副収入）が発現します。時間経過（速度倍率を上げると早く進みます）で待ちましょう。",
+		"requires": "venus_07_metabolism_dispatch", "target_id": "venus",
+		"check": func() -> bool:
+			var keys: Array = []
+			for entry in Colonies.get_colony("venus").get("species", []):
+				keys.append(entry.key)
+			return "atmo_producer" in keys and "sulfur_metabolizer" in keys,
+	},
+	{
+		"id": "venus_09_terraform_complete",
+		"title": "金星テラフォーミング：完了",
+		"body": "気温・気圧・酸性が地球圏水準に収束し、金星が地球型大気になりました。",
+		"requires": "venus_08_species_emerged", "target_id": "venus",
+		"check": func() -> bool:
+			return Bodies.find_body("venus").get("atmosphere_type", "") == "earth_like",
 	},
 ]
 
