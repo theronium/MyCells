@@ -13,13 +13,22 @@ extends Node
 signal tech_developed(tech_id: String, new_level: int)
 signal development_started(tech_id: String, days: int)
 
+## design/research.md「ブランチ構成」のブランチID→表示名・色。技術ツリー画面の
+## GraphFrame（カテゴリ枠）の色分けに使う。残りのブランチ（テラフォーミング・通信
+## インフラ等）を追加する際はここにエントリを足すだけでよい。
+const BRANCHES := {
+	"space": {"label": "宇宙特有技術", "color": Color(0.890, 0.635, 0.302, 0.35)},
+	"fungal": {"label": "菌種", "color": Color(0.290, 0.671, 0.620, 0.35)},
+}
+
 ## levels: [{cost, dev_days, ...効果...}, ...]。配列のインデックス0がLv1の内容（Lv0は
 ## 「未開発」で効果を持たない）。requires: [{tech_id, min_level}, ...]。dev_daysは
 ## develop()実行後、実際に効果が反映されるまでの日数（Missions.active・DISPATCH_COSTと
-## 同じ「コストは即時徴収・完了は日数待ち」パターン。tick_day()参照）。
+## 同じ「コストは即時徴収・完了は日数待ち」パターン。tick_day()参照）。branchはBRANCHES
+## のキー（技術ツリー画面のGraphFrame分類に使う）。
 const TECH := {
 	"warp_short": {
-		"id": "warp_short", "name": "短距離ワープドライブ",
+		"id": "warp_short", "name": "短距離ワープドライブ", "branch": "space",
 		"desc": "軌道差による移動日数を短縮する（宇宙特有技術ブランチ）。既に移動中のミッションには影響しない。",
 		"requires": [],
 		"levels": [
@@ -27,7 +36,7 @@ const TECH := {
 		],
 	},
 	"fungal_reinforce": {
-		"id": "fungal_reinforce", "name": "菌強化",
+		"id": "fungal_reinforce", "name": "菌強化", "branch": "fungal",
 		"desc": "全株の耐性値を底上げし、適合率を上げやすくする（菌種ブランチ）。Lv3でスノーライン以遠の天体にも追加ボーナスが掛かり、実用的な生息が可能になる。",
 		"requires": [],
 		"levels": [

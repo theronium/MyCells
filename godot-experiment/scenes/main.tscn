@@ -338,3 +338,49 @@ horizontal_scroll_mode = 0
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 8
+
+[node name="TechGraph" type="GraphEdit" parent="Overlay/Margin/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+visible = false
+right_disconnects = true
+
+[node name="TechDetailPopup" type="PopupPanel" parent="Overlay"]
+size = Vector2i(420, 240)
+theme_override_styles/panel = SubResource("StyleBoxFlat_detail_panel")
+
+[node name="Margin" type="MarginContainer" parent="Overlay/TechDetailPopup"]
+layout_mode = 2
+theme_override_constants/margin_left = 16
+theme_override_constants/margin_top = 16
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_bottom = 16
+
+[node name="VBox" type="VBoxContainer" parent="Overlay/TechDetailPopup/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 8
+custom_minimum_size = Vector2(380, 0)
+
+[node name="Header" type="HBoxContainer" parent="Overlay/TechDetailPopup/Margin/VBox"]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="Overlay/TechDetailPopup/Margin/VBox/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "..."
+theme_override_font_sizes/font_size = 18
+
+[node name="CloseButton" type="Button" parent="Overlay/TechDetailPopup/Margin/VBox/Header"]
+layout_mode = 2
+text = "✕"
+
+[node name="Desc" type="Label" parent="Overlay/TechDetailPopup/Margin/VBox"]
+layout_mode = 2
+autowrap_mode = 3
+
+[node name="Status" type="Label" parent="Overlay/TechDetailPopup/Margin/VBox"]
+layout_mode = 2
+
+[node name="ActionSlot" type="VBoxContainer" parent="Overlay/TechDetailPopup/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 6

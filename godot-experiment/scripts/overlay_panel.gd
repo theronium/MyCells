@@ -12,13 +12,31 @@ signal new_game_requested()
 
 @onready var header_title: Label = $Margin/VBox/Header/HeaderTitle
 @onready var close_button: Button = $Margin/VBox/Header/CloseButton
+@onready var scroll_container: ScrollContainer = $Margin/VBox/ScrollContainer
 @onready var content: VBoxContainer = $Margin/VBox/ScrollContainer/Content
+@onready var tech_graph: GraphEdit = $Margin/VBox/TechGraph
+@onready var tech_detail_popup: PopupPanel = $TechDetailPopup
+@onready var tech_detail_title: Label = $TechDetailPopup/Margin/VBox/Header/Title
+@onready var tech_detail_close: Button = $TechDetailPopup/Margin/VBox/Header/CloseButton
+@onready var tech_detail_desc: Label = $TechDetailPopup/Margin/VBox/Desc
+@onready var tech_detail_status: Label = $TechDetailPopup/Margin/VBox/Status
+@onready var tech_detail_action_slot: VBoxContainer = $TechDetailPopup/Margin/VBox/ActionSlot
 
 func _ready() -> void:
-	close_button.pressed.connect(func(): visible = false)
+	close_button.pressed.connect(func():
+		visible = false
+		tech_detail_popup.hide()
+	)
+	tech_detail_close.pressed.connect(tech_detail_popup.hide)
+	tech_graph.node_selected.connect(_on_tech_node_selected)
 	visible = false
 
+## テキスト一覧表示（技術ツリー以外の全画面）に戻す共通リセット。技術ツリーだけは
+## show_tech_tree()内でtech_graphに切り替え直す。
 func _clear_content() -> void:
+	scroll_container.visible = true
+	tech_graph.visible = false
+	tech_detail_popup.hide()
 	for child in content.get_children():
 		content.remove_child(child)
 		child.queue_free()
@@ -178,35 +196,145 @@ func _render_save_list(with_load_button: bool) -> void:
 
 		content.add_child(row)
 
-## design/research.md「ブランチ構成」の最小実装。研究蓄積システムは未実装で、まずは
-## EUを直接消費して開発する単純な形（Research.gd参照）。
-## 見た目（アイコン・レベルバー）は後回しでよいとの合意のため、現状はテキストのみ。
+## design/research.md「ブランチ構成」をGraphEdit + GraphFrameで可視化する。ブランチごとに
+## 色分けした枠(GraphFrame)を並べ、各技術をGraphNodeとして配置し、requiresを接続線で結ぶ。
+## 研究蓄積システムは未実装で、まずはEUを直接消費して開発する単純な形のまま（Research.gd参照）。
+## ノードクリック時の詳細・開発ボタンは_show_tech_detail()のポップアップに集約する。
 func show_tech_tree() -> void:
 	header_title.text = "技術ツリー"
 	_clear_content()
-	for tech_id in Research.TECH:
-		var tech: Dictionary = Research.TECH[tech_id]
-		var lv: int = Research.level_of(tech_id)
-		var max_lv: int = Research.max_level(tech_id)
-		_add_label("%s -- Lv%d/%d" % [tech.name, lv, max_lv])
-		_add_label(tech.desc, true)
-		if Research.is_in_progress(tech_id):
-			_add_label("開発中…残り%d日" % Research.days_left_for(tech_id))
-		elif lv < max_lv:
-			if Research.is_unlocked(tech_id):
-				var cost: float = tech.levels[lv].cost
-				var days: int = int(tech.levels[lv].get("dev_days", 0))
-				var develop_btn := UiStyle.make_link("開発する（%d EU・%d日）" % [int(cost), days])
-				develop_btn.disabled = not Research.can_develop(tech_id)
-				develop_btn.pressed.connect(func():
-					Research.develop(tech_id)
-					show_tech_tree()
-				)
-				content.add_child(develop_btn)
-			else:
-				_add_label("（未アンロック：前提技術が必要）")
-		content.add_child(HSeparator.new())
+	scroll_container.visible = false
+	tech_graph.visible = true
+	_build_tech_graph()
 	visible = true
+
+## ブランチ(Research.BRANCHES)ごとにGraphFrameを1つ作り、そのブランチに属する技術を
+## 縦に並べる。ブランチ間は横方向にずらして配置する簡易レイアウト（自動整列はしない）。
+func _build_tech_graph() -> void:
+	## GraphEditは接続線描画用の内部ノード(connections_layer)を非internalな通常の子として
+	## 持っているため、get_children()を無条件に全消去すると壊れる。GraphElement
+	## （GraphNode/GraphFrame）だけを対象にする。
+	for child in tech_graph.get_children():
+		if child is GraphElement:
+			tech_graph.remove_child(child)
+			child.queue_free()
+
+	var col_width := 260.0
+	var row_height := 110.0
+	var top_margin := 48.0
+	var side_margin := 24.0
+	var col_x := 0.0
+
+	for branch_id in Research.BRANCHES:
+		var techs_in_branch: Array = []
+		for tech_id in Research.TECH:
+			if Research.TECH[tech_id].get("branch", "") == branch_id:
+				techs_in_branch.append(tech_id)
+		if techs_in_branch.is_empty():
+			continue
+
+		var branch: Dictionary = Research.BRANCHES[branch_id]
+		var frame := GraphFrame.new()
+		frame.title = branch.label
+		frame.tint_color_enabled = true
+		frame.tint_color = branch.color
+		frame.position_offset = Vector2(col_x, 0)
+		frame.size = Vector2(col_width, top_margin + techs_in_branch.size() * row_height)
+		tech_graph.add_child(frame)
+
+		for i in range(techs_in_branch.size()):
+			var tech_id: String = techs_in_branch[i]
+			var gnode := _make_tech_graph_node(tech_id)
+			gnode.position_offset = Vector2(col_x + side_margin, top_margin + i * row_height)
+			tech_graph.add_child(gnode)
+
+		col_x += col_width + 60.0
+
+	for tech_id in Research.TECH:
+		for req in Research.TECH[tech_id].get("requires", []):
+			if tech_graph.has_node(NodePath(req.tech_id)) and tech_graph.has_node(NodePath(tech_id)):
+				tech_graph.connect_node(req.tech_id, 0, tech_id, 0)
+
+func _make_tech_graph_node(tech_id: String) -> GraphNode:
+	var tech: Dictionary = Research.TECH[tech_id]
+	var lv: int = Research.level_of(tech_id)
+	var max_lv: int = Research.max_level(tech_id)
+
+	var gnode := GraphNode.new()
+	gnode.name = tech_id
+	gnode.title = tech.name
+	gnode.size = Vector2(220, 90)
+
+	var status_label := Label.new()
+	status_label.text = _tech_status_text(tech_id, lv, max_lv)
+	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+	gnode.add_child(status_label)
+	gnode.set_slot(0, true, 0, UiStyle.LINK_COLOR, true, 0, UiStyle.LINK_COLOR)
+
+	if max_lv > 0 and lv >= max_lv:
+		gnode.self_modulate = Color(0.290, 0.671, 0.620, 1.0)
+	elif not Research.is_unlocked(tech_id):
+		gnode.self_modulate = Color(1, 1, 1, 0.5)
+
+	return gnode
+
+func _tech_status_text(tech_id: String, lv: int, max_lv: int) -> String:
+	if Research.is_in_progress(tech_id):
+		return "開発中…残り%d日" % Research.days_left_for(tech_id)
+	if lv >= max_lv:
+		return "Lv%d/%d（完了）" % [lv, max_lv]
+	if Research.is_unlocked(tech_id):
+		return "Lv%d/%d（開発可能）" % [lv, max_lv]
+	return "Lv%d/%d（未アンロック）" % [lv, max_lv]
+
+func _on_tech_node_selected(node: Node) -> void:
+	_show_tech_detail(node.name)
+
+## 技術ツリーのGraphNodeクリック時に呼ばれ、説明・現在レベル・前提技術・開発ボタンを
+## ポップアップにまとめて表示する（旧リスト表示が1画面に並べていた情報の集約先）。
+func _show_tech_detail(tech_id: String) -> void:
+	var tech: Dictionary = Research.TECH.get(tech_id, {})
+	if tech.is_empty():
+		return
+	var lv: int = Research.level_of(tech_id)
+	var max_lv: int = Research.max_level(tech_id)
+
+	tech_detail_title.text = tech.name
+	tech_detail_desc.text = tech.desc
+	tech_detail_status.text = _tech_status_text(tech_id, lv, max_lv)
+
+	for child in tech_detail_action_slot.get_children():
+		tech_detail_action_slot.remove_child(child)
+		child.queue_free()
+
+	var requires: Array = tech.get("requires", [])
+	if not requires.is_empty():
+		var req_names: Array = []
+		for req in requires:
+			var req_tech: Dictionary = Research.TECH.get(req.tech_id, {})
+			req_names.append("%s Lv%d" % [req_tech.get("name", req.tech_id), req.min_level])
+		var req_label := Label.new()
+		req_label.text = "前提：%s" % "・".join(req_names)
+		req_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+		tech_detail_action_slot.add_child(req_label)
+
+	if lv < max_lv and Research.is_unlocked(tech_id) and not Research.is_in_progress(tech_id):
+		var cost: float = tech.levels[lv].cost
+		var days: int = int(tech.levels[lv].get("dev_days", 0))
+		var develop_btn := UiStyle.make_link("開発する（%d EU・%d日）" % [int(cost), days])
+		develop_btn.disabled = not Research.can_develop(tech_id)
+		develop_btn.pressed.connect(func():
+			Research.develop(tech_id)
+			_build_tech_graph()
+			_show_tech_detail(tech_id)
+		)
+		tech_detail_action_slot.add_child(develop_btn)
+	elif not Research.is_unlocked(tech_id):
+		var locked_label := Label.new()
+		locked_label.text = "（未アンロック：前提技術が必要）"
+		tech_detail_action_slot.add_child(locked_label)
+
+	tech_detail_popup.popup_centered()
 
 func show_help() -> void:
 	header_title.text = "❓ ヘルプ — アイコンの見方"
