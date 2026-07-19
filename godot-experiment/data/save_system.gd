@@ -84,6 +84,11 @@ func load_game(filename: String) -> Dictionary:
 	if data.is_empty():
 		return {}
 
+	## Bodies.BODIESは参照型の要素を持つ共有配列（in-place変更）なので、_restore_bodies()が
+	## 上書きするのはMUTABLE_BODY_FIELDSに載っているキーだけ。先にreset()でテンプレート状態へ
+	## 巻き戻してから保存済みフィールドを再適用しないと、ロード前セッション中の変更
+	## （例：Colonies.monthly_tick()が直接書き込むspecies_status等）が漏れて残ってしまう。
+	Bodies.reset()
 	_restore_bodies(data.get("bodies", {}))
 	Colonies.colonies = data.get("colonies", {})
 	Missions.restore_active(data.get("missions", []))
