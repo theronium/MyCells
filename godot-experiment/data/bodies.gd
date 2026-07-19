@@ -166,10 +166,12 @@ const AXIS_CLASS_BY_ID := {
 	"ceres": "belt",
 }
 
-## static var（constではない）：Godot 4はconstのDictionary/Array literalを自動的に
-## read-only化するため、mark_explored()等での実行時書き換えができない。可変にするため
-## あえてstatic varで宣言する（値はconst同様、スクリプト全体で1つだけ共有される）。
-static var BODIES := [
+## BODIES_TEMPLATEは不変の初期状態、BODIESが実行時に書き換わる作業用コピー。
+## Godot 4はconstのDictionary/Array literalを自動的にread-only化するため、
+## mark_explored()等での実行時書き換えにはstatic varが要る。だが「ニューゲーム」
+## （reset()）で初期状態に戻すには、書き換わっていない原本をどこかに残しておく必要が
+## あるため、原本をconst（BODIES_TEMPLATE）として持ち、BODIESはその複製として初期化する。
+const BODIES_TEMPLATE := [
 	{
 		"id": "mercury", "name": "水星", "orbit_radius": 70.0, "orbit_months": 2.9,
 		"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
@@ -196,8 +198,8 @@ static var BODIES := [
 	},
 	{
 		"id": "mars", "name": "火星", "orbit_radius": 190.0, "orbit_months": 22.6,
-		"status": "uncolonized", "eu": null, "purpose": "", "explored": false, "has_moons": true,
-		"info": "未調査。組成・環境が判明していない。",
+		"status": "uncolonized", "eu": null, "purpose": "改", "explored": false, "has_moons": true,
+		"info": "未調査。組成・環境が判明していない（希薄なCO2大気――将来のテラフォーミング候補）。",
 		"moons": [
 			{
 				"id": "phobos", "name": "フォボス", "host_id": "mars",
@@ -371,11 +373,15 @@ static var BODIES := [
 	},
 ]
 
+## Array.duplicate(true)は再帰的に子Array/Dictionaryも複製する（moons/discovered等の
+## ネストも含めて安全にコピーされる）ため、これがBODIESの実行時作業用コピーになる。
+static var BODIES: Array = BODIES_TEMPLATE.duplicate(true)
+
 ## トロヤ群はhas_trojansを持つ天体の軌道に相乗りするため、専用の軌道半径・周期を持たない。
 ## 太陽・惑星・L4(またはL5)は常に正三角形を保つ（同一軌道上で60度オフセット）。
 ## 木星・地球のどちらの軌道上かで表示名・データを出し分ける。is_swarm=trueで小惑星帯と同様に扱う。
-## BODIESと同じ理由でstatic var（discovered配列への追加等で書き換えるため）。
-static var TROJAN_BODIES := {
+## BODIES_TEMPLATEと同じ理由でconst＋作業用コピーに分ける（discovered配列への追加等で書き換えるため）。
+const TROJAN_BODIES_TEMPLATE := {
 	"chronos": {
 		"id": "earth_trojans", "name": "トロヤ群（地球L4/L5）", "host_id": "chronos",
 		"is_swarm": true, "discovery_prefix": "T-地球", "discovery_counter": 0, "discovered": [],
@@ -389,6 +395,15 @@ static var TROJAN_BODIES := {
 		"info": "木星と同じ軌道上、L4/L5点に存在する共軌道小惑星群。既知1万2千個超・推定数十万個の最大かつ最安定なトロヤ群。",
 	},
 }
+
+static var TROJAN_BODIES: Dictionary = TROJAN_BODIES_TEMPLATE.duplicate(true)
+
+## 「ニューゲーム」用。天体側の可変状態をすべて初期状態に巻き戻す。Colonies/Economy/
+## Research/Missions/Eventsの各reset()と合わせてmain.gdから呼ばれ、その後シーンを
+## 再読み込みすることでUI側（orbit_map.gdの経過日数等）も新規ゲーム相当に揃う。
+static func reset() -> void:
+	BODIES = BODIES_TEMPLATE.duplicate(true)
+	TROJAN_BODIES = TROJAN_BODIES_TEMPLATE.duplicate(true)
 
 ## 衛星ビュー(惑星中心マップ)用のレイアウト。orbit_months は演出用で、
 ## 実際のガリレオ衛星の共鳴比イオ:エウロパ:ガニメデ=1:2:4におおよそ準拠（カリストのみ比から外れる）。

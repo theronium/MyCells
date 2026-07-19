@@ -12,6 +12,14 @@ var total_eu: float = 2000.0
 var total_metal: float = 0.0
 var total_rare_metal: float = 0.0
 
+## 「ニューゲーム」用。
+func reset() -> void:
+	total_eu = 2000.0
+	total_metal = 0.0
+	total_rare_metal = 0.0
+	eu_changed.emit(total_eu)
+	resources_changed.emit(total_metal, total_rare_metal)
+
 func monthly_tick() -> void:
 	total_eu += monthly_income()
 	total_metal += monthly_metal_income()

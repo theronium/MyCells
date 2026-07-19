@@ -10,13 +10,12 @@ extends Control
 @onready var overlay = $Overlay
 @onready var event_panel = $EventPanel
 
-@onready var _speed_buttons: Dictionary = {
-	1.0: $VBoxRoot/HUD/HBox/Speed1,
-	10.0: $VBoxRoot/HUD/HBox/Speed10,
-	50.0: $VBoxRoot/HUD/HBox/Speed50,
-	100.0: $VBoxRoot/HUD/HBox/Speed100,
-	200.0: $VBoxRoot/HUD/HBox/Speed200,
-}
+@onready var _speed_option: OptionButton = $VBoxRoot/HUD/HBox/SpeedOption
+
+## 1000/5000はデバッグ用の高速倍率。orbit_map.gd「高速倍率では1フレームで複数日経過
+## しうるため、取りこぼさないよう1日ずつ処理する」の通り日次処理自体は正確だが、
+## コロニー数が多い終盤ほど1フレームの計算量が増えるため描画がカクつく場合がある。
+const SPEED_OPTIONS := [1.0, 10.0, 50.0, 100.0, 200.0, 1000.0, 5000.0]
 
 @onready var _tech_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/TechButton
 @onready var _species_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/SpeciesButton
@@ -50,9 +49,10 @@ func _ready() -> void:
 
 	_seed_initial_colonies()
 
-	for speed_value in _speed_buttons.keys():
-		var button: Button = _speed_buttons[speed_value]
-		button.pressed.connect(_on_speed_pressed.bind(speed_value))
+	for i in range(SPEED_OPTIONS.size()):
+		_speed_option.add_item("x%d" % int(SPEED_OPTIONS[i]), i)
+	_speed_option.select(0)
+	_speed_option.item_selected.connect(_on_speed_selected)
 
 	_tech_button.pressed.connect(overlay.show_tech_tree)
 	_species_button.pressed.connect(overlay.show_species)
@@ -72,6 +72,7 @@ func _ready() -> void:
 	overlay.overwrite_requested.connect(_on_overwrite_requested)
 	overlay.load_requested.connect(_on_load_requested)
 	overlay.delete_save_requested.connect(_on_delete_save_requested)
+	overlay.new_game_requested.connect(_on_new_game_requested)
 
 	Missions.mission_completed.connect(_on_mission_completed)
 	# _on_mission_completed()末尾のEvents.check_progress()はミッション完了駆動のイベント用。
@@ -140,10 +141,8 @@ func _on_view_changed(view_label: String, is_moon_view: bool) -> void:
 func _on_request_moon_view(planet_id: String) -> void:
 	orbit_map.show_moon_view(planet_id)
 
-func _on_speed_pressed(speed_value: float) -> void:
-	orbit_map.set_speed_multiplier(speed_value)
-	for value in _speed_buttons.keys():
-		_speed_buttons[value].button_pressed = (value == speed_value)
+func _on_speed_selected(index: int) -> void:
+	orbit_map.set_speed_multiplier(SPEED_OPTIONS[index])
 
 func _on_request_survey(body: Dictionary) -> void:
 	if Missions.start_survey(body):
@@ -201,6 +200,18 @@ func _on_load_requested(filename: String) -> void:
 
 func _on_delete_save_requested(filename: String) -> void:
 	SaveSystem.delete_save(filename)
+
+## 各オートロードの可変状態を初期値へ戻してからシーンを再読み込みする。オートロードは
+## シーン再読み込みをまたいで生き続けるため（scenes/main.tscnとは別のライフサイクル）、
+## reload_current_scene()だけでは中身がリセットされない——先にreset()で空にしておく必要がある。
+func _on_new_game_requested() -> void:
+	Bodies.reset()
+	Colonies.reset()
+	Economy.reset()
+	Research.reset()
+	Missions.reset()
+	Events.reset()
+	get_tree().reload_current_scene()
 
 func _on_mission_completed(target_id: String, kind: String, species_keys: Array) -> void:
 	if kind == "survey":

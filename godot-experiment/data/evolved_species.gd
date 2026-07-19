@@ -16,18 +16,34 @@ extends Node
 ## 各適応：軸(axis)・耐性ボーナス(bonus)・要求する株の組み合わせ(combo)・
 ## 発現に必要な天体側の影響値の下限(threshold)・月あたりの発現確率(monthly_chance)。
 ## species.md「配合発現（3株以上）」の胞子＋耐久＋代謝の行に対応（各40%）。
+##
+## thresholdは30。金星（3軸フル・各70〜90）を基準に60で始めたところ、火星
+## （温度46・放射線33のように「そこそこ厳しいが金星ほど極端ではない」軸）では
+## 適応が一切トリガーされず、対応する適応が無い軸だけが適合率を頭打ちにし続けて
+## 個体数が上限に達しても発現条件（min_compat）に届かない、という実際に起きた
+## 不具合の原因だった（未対応の軸がひとつでもあると、他がどれだけ強くても掛け算式で
+## 適合率が潰れる）。影響値は0＝ハビタブルゾーン内・無関係を意味するため、
+## 30程度でも「明確に過酷」の下限として機能する。
 const ADAPTATIONS := {
 	"high_temp": {
 		"label": "高温適応種", "axis": "temp", "bonus": 50.0,
-		"combo": ["spore", "armor", "metabolism"], "threshold": 60, "monthly_chance": 0.40,
+		"combo": ["spore", "armor", "metabolism"], "threshold": 30, "monthly_chance": 0.40,
 	},
 	"high_pressure": {
 		"label": "高圧適応種", "axis": "pressure", "bonus": 50.0,
-		"combo": ["spore", "armor", "metabolism"], "threshold": 60, "monthly_chance": 0.40,
+		"combo": ["spore", "armor", "metabolism"], "threshold": 30, "monthly_chance": 0.40,
 	},
 	"acid": {
 		"label": "酸性適応種", "axis": "acid", "bonus": 50.0,
-		"combo": ["spore", "armor", "metabolism"], "threshold": 60, "monthly_chance": 0.40,
+		"combo": ["spore", "armor", "metabolism"], "threshold": 30, "monthly_chance": 0.40,
+	},
+	"low_gravity": {
+		"label": "低重力適応種", "axis": "gravity", "bonus": 50.0,
+		"combo": ["spore", "armor", "metabolism"], "threshold": 30, "monthly_chance": 0.40,
+	},
+	"radiation": {
+		"label": "放射線適応種", "axis": "radiation", "bonus": 50.0,
+		"combo": ["spore", "armor", "metabolism"], "threshold": 30, "monthly_chance": 0.40,
 	},
 }
 

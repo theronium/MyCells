@@ -90,31 +90,8 @@ layout_mode = 2
 text = "第0月"
 vertical_alignment = 1
 
-[node name="Speed1" type="Button" parent="VBoxRoot/HUD/HBox"]
+[node name="SpeedOption" type="OptionButton" parent="VBoxRoot/HUD/HBox"]
 layout_mode = 2
-toggle_mode = true
-button_pressed = true
-text = "x1"
-
-[node name="Speed10" type="Button" parent="VBoxRoot/HUD/HBox"]
-layout_mode = 2
-toggle_mode = true
-text = "x10"
-
-[node name="Speed50" type="Button" parent="VBoxRoot/HUD/HBox"]
-layout_mode = 2
-toggle_mode = true
-text = "x50"
-
-[node name="Speed100" type="Button" parent="VBoxRoot/HUD/HBox"]
-layout_mode = 2
-toggle_mode = true
-text = "x100"
-
-[node name="Speed200" type="Button" parent="VBoxRoot/HUD/HBox"]
-layout_mode = 2
-toggle_mode = true
-text = "x200"
 
 [node name="MenuBar" type="PanelContainer" parent="VBoxRoot"]
 custom_minimum_size = Vector2(0, 40)

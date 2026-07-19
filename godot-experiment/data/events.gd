@@ -84,6 +84,13 @@ var _finished: bool = false
 func _ready() -> void:
 	_try_start_next()
 
+## 「ニューゲーム」用。
+func reset() -> void:
+	_completed = {}
+	_active_id = ""
+	_finished = false
+	_try_start_next()
+
 func current_objective_text() -> String:
 	if _active_id == "":
 		return ""

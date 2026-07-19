@@ -70,6 +70,7 @@ func _process(delta: float) -> void:
 		var year: int = month_index / MONTHS_PER_YEAR + 1
 		var month_of_year: int = month_index % MONTHS_PER_YEAR + 1
 		Missions.tick_day()
+		Research.tick_day()
 		if day_of_month == 1:
 			Colonies.monthly_tick()
 			Economy.monthly_tick()

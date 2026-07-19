@@ -43,6 +43,10 @@ func has_colony(body_id: String) -> bool:
 func get_colony(body_id: String) -> Dictionary:
 	return colonies.get(body_id, {})
 
+## 「ニューゲーム」用。
+func reset() -> void:
+	colonies = {}
+
 func monthly_tick() -> void:
 	for body_id in colonies.keys():
 		var colony: Dictionary = colonies[body_id]

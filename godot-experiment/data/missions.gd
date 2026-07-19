@@ -30,6 +30,12 @@ func find_by_uid(uid: int):
 			return m
 	return null
 
+## 「ニューゲーム」用。
+func reset() -> void:
+	active = []
+	_next_uid = 0
+	missions_changed.emit()
+
 func calc_travel_days(target_orbit_months: float) -> int:
 	var diff: float = abs(target_orbit_months - EARTH_ORBIT_MONTHS)
 	# 短距離ワープドライブ等（Research.travel_time_multiplier()）は軌道差分にのみ効く。

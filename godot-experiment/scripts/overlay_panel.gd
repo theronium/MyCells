@@ -8,6 +8,7 @@ signal save_requested(display_name: String)
 signal overwrite_requested(filename: String)
 signal load_requested(filename: String)
 signal delete_save_requested(filename: String)
+signal new_game_requested()
 
 @onready var header_title: Label = $Margin/VBox/Header/HeaderTitle
 @onready var close_button: Button = $Margin/VBox/Header/CloseButton
@@ -120,6 +121,15 @@ func show_save() -> void:
 func show_load() -> void:
 	header_title.text = "ロード"
 	_clear_content()
+
+	var new_game_btn := UiStyle.make_link("ニューゲーム（最初からやり直す・現在の進行状況は失われます）")
+	new_game_btn.pressed.connect(func():
+		new_game_requested.emit()
+		visible = false
+	)
+	content.add_child(new_game_btn)
+	content.add_child(HSeparator.new())
+
 	_render_save_list(true)
 	visible = true
 
@@ -180,10 +190,13 @@ func show_tech_tree() -> void:
 		var max_lv: int = Research.max_level(tech_id)
 		_add_label("%s -- Lv%d/%d" % [tech.name, lv, max_lv])
 		_add_label(tech.desc, true)
-		if lv < max_lv:
+		if Research.is_in_progress(tech_id):
+			_add_label("開発中…残り%d日" % Research.days_left_for(tech_id))
+		elif lv < max_lv:
 			if Research.is_unlocked(tech_id):
 				var cost: float = tech.levels[lv].cost
-				var develop_btn := UiStyle.make_link("開発する（%d EU）" % int(cost))
+				var days: int = int(tech.levels[lv].get("dev_days", 0))
+				var develop_btn := UiStyle.make_link("開発する（%d EU・%d日）" % [int(cost), days])
 				develop_btn.disabled = not Research.can_develop(tech_id)
 				develop_btn.pressed.connect(func():
 					Research.develop(tech_id)
