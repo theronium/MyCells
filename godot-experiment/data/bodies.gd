@@ -105,7 +105,12 @@ const AXIS_CLASSES := {
 	},
 	"mars": {
 		"temp": [30, 50], "pressure": [70, 85], "gravity": [60, 75],
-		"radiation": [20, 35], "acid": [0, 10], "atmosphere_type": "thin_co2", "thermal_leaning": "cold",
+		## radiationの下限をevolved_species.gd ADAPTATIONS.radiation.threshold（30）未満に
+		## すると、ロールによっては放射線適応が一切アンロックされないまま個体数・他の適応が
+		## 全て上限に達し、大気産生種の発現に必要なcompat 0.5に永久に届かなくなる
+		## （火星テラフォーミングがクリア不能になる）実際の不具合があった。temp軸の下限が
+		## 既にthreshold(30)ちょうどになっているのと同じパターンで、下限をthreshold以上にする。
+		"radiation": [30, 35], "acid": [0, 10], "atmosphere_type": "thin_co2", "thermal_leaning": "cold",
 		"composition_weights": {"metal": 0.25, "rock": 0.6, "ice": 0.15},  # 酸化鉄岩石主体、極冠に氷
 	},
 	# フォボス・ダイモスは火星本体と違い大気を持たず（真空）、捕獲小惑星説が有力なため
