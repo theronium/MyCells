@@ -11,7 +11,8 @@ extends Node
 const SAVE_DIR := "user://saves/"
 const MUTABLE_BODY_FIELDS := [
 	"explored", "composition", "axes", "atmosphere_type", "thermal_leaning", "axes_original",
-	"terraform_progress", "status", "purpose", "info", "eu", "metal", "rare_metal",
+	"terraform_progress", "terraform_progress_by_group", "emergence_progress",
+	"status", "purpose", "info", "eu", "metal", "rare_metal",
 ]
 
 func _ready() -> void:

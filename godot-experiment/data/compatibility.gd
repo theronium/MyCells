@@ -48,8 +48,18 @@ static func resource_affinity(strain: Dictionary, comp_key: String) -> float:
 
 ## Colonies（実際の産出計算）とoverlay_panel（派遣前のプレビュー表示）の両方が同じ値を
 ## 見るよう一本化した「実効適合率」＝軸ベースの適合率 × 資源適性ボーナス。
-static func effective_compatibility(body: Dictionary, strain: Dictionary) -> float:
-	var base: float = total_compatibility(body.get("axes", {}), strain.get("resistance", {}))
+## entryはcolonies.gdのspecies配列要素（省略可）。entry.adaptations（evolved_species.gd
+## 「適合系」フラグ）があれば、対応する軸の耐性値にボーナスを加算してから計算する
+## （派遣前のプレビュー呼び出しはentry無し＝まだ適応していない状態として扱う）。
+static func effective_compatibility(body: Dictionary, strain: Dictionary, entry: Dictionary = {}) -> float:
+	var resistance: Dictionary = strain.get("resistance", {}).duplicate()
+	for adapt_id in entry.get("adaptations", []):
+		var adapt: Dictionary = Evolved.ADAPTATIONS.get(adapt_id, {})
+		if adapt.is_empty():
+			continue
+		var axis: String = adapt.axis
+		resistance[axis] = float(resistance.get(axis, 0.0)) + float(adapt.bonus)
+	var base: float = total_compatibility(body.get("axes", {}), resistance)
 	var bonus: float = resource_affinity(strain, body.get("composition", ""))
 	var result: float = base * bonus
 	# 菌強化Lv3は、スノーライン以遠（氷天体寄り）の天体にのみ追加ボーナスを掛け、

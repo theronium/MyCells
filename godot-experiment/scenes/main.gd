@@ -74,6 +74,11 @@ func _ready() -> void:
 	overlay.delete_save_requested.connect(_on_delete_save_requested)
 
 	Missions.mission_completed.connect(_on_mission_completed)
+	# _on_mission_completed()末尾のEvents.check_progress()はミッション完了駆動のイベント用。
+	# 進化種の発現・テラフォーミング完了（evolved_species.gd／Colonies.monthly_tick()）は
+	# ミッションを経由せず毎月自動で起きるため、これが無いと条件を満たしても
+	# イベントが永遠に「進行中」のまま止まる（例：venus_05「新種の発現を待つ」）。
+	Colonies.colony_changed.connect(func(_body_id): Events.check_progress())
 
 	# ステラリス風に総資源量をヘッダーへ常時表示する（収支一覧を開かなくても現状が分かるように）
 	Economy.eu_changed.connect(_on_eu_changed)

@@ -55,22 +55,37 @@ const RESOURCE_TEXT_MULTIPLIER := {
 ## atmosphere_type で別途持たせる（terraform_target_text()参照）。
 ## target_axesは、テラフォーミング進捗（purpose=="改"）が進むにつれてColonies.monthly_tick()が
 ## 実際の軸影響値を寄せていく先の値（apply_terraform_progress()参照）。地球圏の値を目安にしている。
+## 各軸は{value, group}を持つ：valueが収束先の影響値、groupはどの進化種（evolved_species.gd
+## のterraform_axis_group）が担当するかのタグ。groupごとに進捗が独立して進むため、
+## 該当する進化種が存在しない軸グループは収束が止まる（species.mdの「役割ごとに完了条件の
+## 担当が分かれている」設計をデータ側で表現する）。今のところ"atmosphere"（大気産生種＝
+## 気温・気圧）と"sulfur"（硫黄代謝種＝酸性、金星のみ）の2グループ。
 const ATMOSPHERE_TARGETS := {
 	"vacuum": {
 		"current": "大気なし（真空）", "target": "大気産生種によるO2/N2産出で新規大気を形成",
-		"target_axes": {"pressure": 10.0},
+		"target_axes": {"pressure": {"value": 10.0, "group": "atmosphere"}},
 	},
 	"thin_co2": {
 		"current": "希薄なCO2大気", "target": "大気産生種によるCO2固定・O2産生で地球型大気へ",
-		"target_axes": {"pressure": 10.0, "acid": 3.0},
+		"target_axes": {
+			"pressure": {"value": 10.0, "group": "atmosphere"},
+			"acid": {"value": 3.0, "group": "atmosphere"},
+		},
 	},
 	"thick_toxic": {
 		"current": "高圧・有毒ガス大気", "target": "大気圧縮・希釈で呼吸可能濃度へ",
-		"target_axes": {"pressure": 10.0, "acid": 3.0},
+		"target_axes": {
+			"pressure": {"value": 10.0, "group": "atmosphere"},
+			"acid": {"value": 3.0, "group": "atmosphere"},
+		},
 	},
 	"sulfuric": {
-		"current": "硫黄・強酸性大気", "target": "硫黄・強酸大気を固定 → 硫酸塩鉱物として地表に沈着",
-		"target_axes": {"acid": 3.0},
+		"current": "硫黄・強酸性大気", "target": "硫黄・強酸大気を固定 → 硫酸塩鉱物として地表に沈着。温室効果の低下で気温・気圧も地球圏水準へ収束する",
+		"target_axes": {
+			"temp": {"value": 0.0, "group": "atmosphere"},
+			"pressure": {"value": 10.0, "group": "atmosphere"},
+			"acid": {"value": 3.0, "group": "sulfur"},
+		},
 	},
 	"earth_like": {"current": "地球型大気", "target": "改変不要", "target_axes": {}},
 }
@@ -165,7 +180,8 @@ static var BODIES := [
 		"status": "warning", "eu": -142, "purpose": "改", "explored": true,
 		"info": "外殻強化 第2段階・大気上層でCO2固定を継続中。テラフォーミングは長期戦のため継続コストが収入を上回っている。",
 		"axes": {"temp": 90, "pressure": 85, "gravity": 0, "radiation": 8, "acid": 80},
-		"atmosphere_type": "sulfuric", "thermal_leaning": "hot", "terraform_progress": 4, "composition": "rock",
+		"atmosphere_type": "sulfuric", "thermal_leaning": "hot", "terraform_progress": 4,
+		"terraform_progress_by_group": {"atmosphere": 4.0, "sulfur": 4.0}, "composition": "rock",
 	},
 	{
 		"id": "chronos", "name": "地球圏（起点）", "orbit_radius": 150.0, "orbit_months": 12.0,
@@ -666,11 +682,27 @@ static func terraform_target_text(body: Dictionary) -> String:
 		return ""
 	return "現状：%s ／ 目標：%s" % [atmo.current, atmo.target]
 
-## テラフォーミング進捗(0〜100)を実際の軸影響値に反映する。進捗0%時点の軸を基準
+## ATMOSPHERE_TARGETS[atmo_key].target_axesが参照するgroup名の集合を返す（重複無し）。
+## colonies.gdが天体ごとに「どのterraform_axis_group（evolved_species.gd）の評価が
+## 必要か」を判定するのに使う。earth_like等、target_axesが空の天体は空配列を返す。
+static func terraform_groups_for(body: Dictionary) -> Array:
+	var atmo_key: String = body.get("atmosphere_type", "")
+	var targets: Dictionary = ATMOSPHERE_TARGETS.get(atmo_key, {}).get("target_axes", {})
+	var groups: Array = []
+	for axis in targets:
+		var group: String = targets[axis].get("group", "atmosphere")
+		if group not in groups:
+			groups.append(group)
+	return groups
+
+## グループ別テラフォーミング進捗(0〜100)を実際の軸影響値に反映する。進捗0%時点の軸を基準
 ## （初回呼び出し時にaxes_originalとしてスナップショット）にして目標値へ線形補間するため、
 ## 何度呼んでも安定する（呼ぶたびに前回値へ加算していく方式だと二重反映してしまうため）。
-## 進捗100%に達すると大気タイプもearth_likeへ切り替える。
-static func apply_terraform_progress(body: Dictionary, progress: float) -> void:
+## progress_by_groupは{group: 0〜100}。軸ごとにtarget_axes[axis].groupで参照するグループの
+## 進捗を使う（大気産生種＝"atmosphere"、硫黄代謝種＝"sulfur"等、species.mdの「役割ごとに
+## 完了条件の担当が分かれている」設計を反映）。全グループが100%に達すると大気タイプも
+## earth_likeへ切り替える。
+static func apply_terraform_progress(body: Dictionary, progress_by_group: Dictionary) -> void:
 	if not body.has("axes"):
 		return
 	var atmo_key: String = body.get("atmosphere_type", "")
@@ -681,14 +713,19 @@ static func apply_terraform_progress(body: Dictionary, progress: float) -> void:
 	if not body.has("axes_original"):
 		body["axes_original"] = body.axes.duplicate()
 
-	var t: float = clamp(progress / 100.0, 0.0, 1.0)
 	var original: Dictionary = body.axes_original
+	var all_complete: bool = true
 	for axis in targets:
 		if not original.has(axis):
 			continue
-		body.axes[axis] = roundi(lerp(float(original[axis]), float(targets[axis]), t))
+		var target_info: Dictionary = targets[axis]
+		var group_progress: float = float(progress_by_group.get(target_info.get("group", "atmosphere"), 0.0))
+		if group_progress < 100.0:
+			all_complete = false
+		var t: float = clamp(group_progress / 100.0, 0.0, 1.0)
+		body.axes[axis] = roundi(lerp(float(original[axis]), float(target_info.value), t))
 
-	if progress >= 100.0 and atmo_key != "earth_like":
+	if all_complete and atmo_key != "earth_like":
 		body["atmosphere_type"] = "earth_like"
 
 static func mark_colonized(id: String, species_label: String) -> void:

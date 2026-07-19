@@ -47,7 +47,7 @@ func show_body(body: Dictionary) -> void:
 		var sign_str := "+" if body.eu >= 0 else ""
 		eu_label.text = "EU収支：%s%d/月" % [sign_str, body.eu]
 	_update_resources_label(body)
-	info_label.text = body.info
+	info_label.text = _objective_hint(body) + body.info
 
 	_update_env_section(body)
 	_update_terraform_section(body)
@@ -65,6 +65,21 @@ func _update_resources_label(body: Dictionary) -> void:
 		return
 	resources_label.visible = true
 	resources_label.text = "資源：金属+%d・レア+%d／月" % [int(body.get("metal", 0)), int(body.get("rare_metal", 0))]
+
+## events.gd「進行中」イベントのtarget_idが今見ている天体と一致する場合、何をすべきかを
+## info_label冒頭に差し込む（発見済み天体はhost_id経由でtarget_id="earth_trojans"等の
+## 群を指す）。イベントの指示は開始時のポップアップ（event_panel.gd）でしか出ないため、
+## 一度閉じた後に天体詳細だけを見ても再確認できるようにする。
+func _objective_hint(body: Dictionary) -> String:
+	var active: Dictionary = Events.get_active_event()
+	if active.is_empty():
+		return ""
+	var target_id: String = active.get("target_id", "")
+	if target_id == "":
+		return ""
+	if body.id != target_id and body.get("host_id", "") != target_id:
+		return ""
+	return "🎯 現在の目標：%s\n%s\n\n" % [active.title, active.body]
 
 func _update_action_button(body: Dictionary) -> void:
 	var mission = _active_mission_for(body.id)

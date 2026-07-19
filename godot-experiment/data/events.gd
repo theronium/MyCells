@@ -19,7 +19,7 @@ static var CHAIN := [
 		"id": "tutorial_01_survey_trojans",
 		"title": "チュートリアル：最初の調査",
 		"body": "地球圏トロヤ群を調べてみましょう。トロヤ群の点を選択し、詳細パネルから「調査船を送る・新規発見」を実行してください。",
-		"requires": "",
+		"requires": "", "target_id": "earth_trojans",
 		"check": func() -> bool:
 			return Bodies.find_body("earth_trojans").get("discovered", []).size() > 0,
 	},
@@ -27,7 +27,7 @@ static var CHAIN := [
 		"id": "tutorial_02_dispatch_trojans",
 		"title": "チュートリアル：菌を送る",
 		"body": "調査で見つかった天体に菌を送ってみましょう。発見済み天体を1つ選び、「菌を送る」を実行してください。",
-		"requires": "tutorial_01_survey_trojans",
+		"requires": "tutorial_01_survey_trojans", "target_id": "earth_trojans",
 		"check": func() -> bool:
 			for d in Bodies.find_body("earth_trojans").get("discovered", []):
 				if Colonies.has_colony(d.id):
@@ -38,12 +38,42 @@ static var CHAIN := [
 		"id": "tutorial_03_metal_production",
 		"title": "チュートリアル：資源を掘る",
 		"body": "菌はエネルギーだけでなく、金属・レアメタルも産出できます。株ごとの得意分野が影響し、代謝株は資源採取が得意です。地球圏（起点）を選び、「増援を送る」で代謝株を送ってみましょう。",
-		"requires": "tutorial_02_dispatch_trojans",
+		"requires": "tutorial_02_dispatch_trojans", "target_id": "chronos",
 		"check": func() -> bool:
 			for entry in Colonies.get_colony("chronos").get("species", []):
 				if entry.key == "metabolism":
 					return true
 			return false,
+	},
+	{
+		"id": "venus_04_metabolism_dispatch",
+		"title": "金星テラフォーミング：菌を送り込む",
+		"body": "金星（高温・高圧・強酸性の3軸フル環境）を地球型に変えましょう。金星を選び、「増援を送る」で【必須】光合成株・代謝株・胞子株の3つを送ってください（適合率で見ると低く出ますが問題ありません）。既に定着している耐久株と合わせて胞子＋耐久＋代謝が揃うことで、高温・高圧・酸性への適応が始まります──胞子株が欠けると適応が一切始まらず、大気産生種・硫黄代謝種はどれだけ待っても発現しません。",
+		"requires": "tutorial_03_metal_production", "target_id": "venus",
+		"check": func() -> bool:
+			var keys: Array = []
+			for entry in Colonies.get_colony("venus").get("species", []):
+				keys.append(entry.key)
+			return "photo" in keys and "metabolism" in keys and "spore" in keys,
+	},
+	{
+		"id": "venus_05_species_emerged",
+		"title": "金星テラフォーミング：新種の発現を待つ",
+		"body": "定着を維持し続けると、条件が整った株から大気産生種（気温・気圧担当）と硫黄代謝種（酸性担当・EU/金属副収入）が発現します。時間経過（速度倍率を上げると早く進みます）で待ちましょう。",
+		"requires": "venus_04_metabolism_dispatch", "target_id": "venus",
+		"check": func() -> bool:
+			var keys: Array = []
+			for entry in Colonies.get_colony("venus").get("species", []):
+				keys.append(entry.key)
+			return "atmo_producer" in keys and "sulfur_metabolizer" in keys,
+	},
+	{
+		"id": "venus_06_terraform_complete",
+		"title": "金星テラフォーミング：完了",
+		"body": "気温・気圧・酸性が地球圏水準に収束し、金星が地球型大気になりました。",
+		"requires": "venus_05_species_emerged", "target_id": "venus",
+		"check": func() -> bool:
+			return Bodies.find_body("venus").get("atmosphere_type", "") == "earth_like",
 	},
 ]
 
@@ -85,7 +115,7 @@ func chain_status() -> Array:
 		else:
 			state = "未開始"
 		result.append({
-			"title": event.title, "state": state,
+			"title": event.title, "body": event.body, "state": state,
 			"requires_title": _find(event.requires).get("title", ""),
 		})
 	return result
@@ -94,14 +124,18 @@ func chain_status() -> Array:
 func get_save_state() -> Dictionary:
 	return {"completed": _completed, "active_id": _active_id, "finished": _finished}
 
-## save_system.gd用。読み込んだアクティブイベントをevent_startedとして再発火することで、
-## event_panel.gd（ポップアップ）とmain.gd（HUD目標ラベル）は既存の配線のまま同期される。
+## save_system.gd用。_active_id・_finishedはセーブから復元せず、_completedだけを
+## 復元してから_try_start_next()で毎回組み直す。CHAINにこのセーブ後に新しいイベントが
+## 追加されている場合（開発中にイベントを継ぎ足した等）、旧セーブの_active_id/_finishedが
+## 空／trueのまま固定化されて新しいイベントが二度と始まらない、という不整合を防ぐため
+## （_try_start_next()は_completedにあるIDだけを見て次のイベントを探すので、CHAIN側が
+## 伸びていれば自然に拾い直せる）。event_startedの再発火はevent_panel.gd・main.gdの
+## 同期のため_try_start_next()内で行われる。
 func load_save_state(data: Dictionary) -> void:
 	_completed = data.get("completed", {})
-	_active_id = data.get("active_id", "")
-	_finished = data.get("finished", false)
-	if _active_id != "":
-		event_started.emit(_find(_active_id))
+	_active_id = ""
+	_finished = false
+	_try_start_next()
 
 ## Missions完了などゲーム状態が変わった後に呼ぶ。進行中イベントの達成条件を満たしていれば
 ## 完了扱いにし、次のイベントを（あれば）開始する。

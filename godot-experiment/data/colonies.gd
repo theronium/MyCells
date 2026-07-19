@@ -58,16 +58,14 @@ func monthly_tick() -> void:
 		var total_energy := 0.0
 		var total_metal := 0.0
 		var total_rare_metal := 0.0
-		var total_pop := 0.0
-		var weighted_mod_sum := 0.0
 		var status: Array = []
 
 		for entry in colony.species:
-			var strain: Dictionary = Strains.find(entry.key)
+			var strain: Dictionary = Evolved.find_any(entry.key)
 			if strain.is_empty():
 				continue
 
-			var compat: float = Compat.effective_compatibility(body, strain)
+			var compat: float = Compat.effective_compatibility(body, strain, entry)
 			var mod: float = Compat.production_modifier(compat)
 
 			entry.population = min(POP_CAP, entry.population * (1.0 + BASE_GROWTH_RATE * strain.growth_level * mod))
@@ -76,8 +74,6 @@ func monthly_tick() -> void:
 			total_metal += BASE_METAL_PER_POP * strain.metal_level * entry.population * mod * metal_mult
 			total_rare_metal += BASE_RARE_METAL_PER_POP * strain.rare_metal_level * entry.population * mod * rare_metal_mult
 
-			total_pop += entry.population
-			weighted_mod_sum += mod * entry.population
 			status.append({"label": entry.label, "population": entry.population, "compat": compat})
 
 		body["eu"] = roundi(total_energy)
@@ -86,12 +82,52 @@ func monthly_tick() -> void:
 		# 単一のbody.compatは複数株では意味が薄れるため、株ごとの内訳配列に置き換える（detail_panel.gd参照）
 		body["species_status"] = status
 
-		if body.get("purpose", "") == "改" and total_pop > 0.0:
-			var avg_mod: float = weighted_mod_sum / total_pop
-			var progress: float = float(body.get("terraform_progress", 0))
-			var new_progress: float = min(100.0, progress + TERRAFORM_PROGRESS_PER_MONTH * avg_mod)
-			body["terraform_progress"] = new_progress
-			# 進捗に応じて酸性等の軸影響値を目標値へ寄せる（例：金星の酸性を徐々に下げる）
-			Bodies.apply_terraform_progress(body, new_progress)
+		if body.get("purpose", "") == "改":
+			_advance_terraform(body, colony)
+
+		# 適応（フラグ）・進化種の発現（新規populationエントリ）判定。生産計算の後に行うことで、
+		# 今月新しく増えたエントリ・付いたフラグは来月から効果を持つ（同月内の二重反映を避ける）。
+		Evolved.check_adaptations(body, colony)
+		Evolved.check_emergence(body, colony)
 
 		colony_changed.emit(body_id)
+
+## evolved_species.gdのterraform_axis_group（"atmosphere"＝大気産生種、"sulfur"＝硫黄代謝種等）
+## ごとに独立して進捗を進める（design/species.md「役割ごとに完了条件の担当が分かれている」）。
+## 該当グループの進化種が誰もコロニーにいなければ、そのグループの進捗は止まったままになる。
+func _advance_terraform(body: Dictionary, colony: Dictionary) -> void:
+	var group_stats: Dictionary = {}  # group -> {weighted_mod_sum, total_pop}
+	for entry in colony.species:
+		var group: String = Evolved.terraform_axis_group(entry.key)
+		if group == "":
+			continue
+		var strain: Dictionary = Evolved.find_any(entry.key)
+		if strain.is_empty():
+			continue
+		var compat: float = Compat.effective_compatibility(body, strain, entry)
+		var mod: float = Compat.production_modifier(compat)
+		if not group_stats.has(group):
+			group_stats[group] = {"weighted_mod_sum": 0.0, "total_pop": 0.0}
+		group_stats[group].weighted_mod_sum += mod * entry.population
+		group_stats[group].total_pop += entry.population
+
+	var stored: Dictionary = body.get("terraform_progress_by_group", {})
+	for group in group_stats:
+		if group_stats[group].total_pop <= 0.0:
+			continue
+		var avg_mod: float = group_stats[group].weighted_mod_sum / group_stats[group].total_pop
+		var prev: float = float(stored.get(group, 0.0))
+		stored[group] = min(100.0, prev + TERRAFORM_PROGRESS_PER_MONTH * avg_mod)
+	body["terraform_progress_by_group"] = stored
+
+	# body.terraform_progressは表示用の単一値（detail_panel.gd参照）：必要な全グループのうち
+	# 最も遅れているものを採用する（1グループでも進化種が発現していなければ0のまま）。
+	var required_groups: Array = Bodies.terraform_groups_for(body)
+	var overall: float = 0.0
+	if not required_groups.is_empty():
+		overall = 100.0
+		for group in required_groups:
+			overall = min(overall, float(stored.get(group, 0.0)))
+	body["terraform_progress"] = overall
+
+	Bodies.apply_terraform_progress(body, stored)

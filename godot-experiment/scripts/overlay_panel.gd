@@ -52,10 +52,15 @@ func show_economy() -> void:
 	visible = true
 
 func show_species() -> void:
-	header_title.text = "菌種一覧（基本株）"
+	header_title.text = "菌種一覧"
 	_clear_content()
+	_add_label("基本株", true)
 	for strain in Strains.BASE_STRAINS:
 		_add_label("%s -- %s" % [strain.label, strain.desc], true)
+	_add_label("進化種（発現には条件達成が必要）", true)
+	for key in Evolved.EVOLVED_SPECIES:
+		var spec: Dictionary = Evolved.EVOLVED_SPECIES[key]
+		_add_label("%s -- %s" % [spec.label, spec.desc], true)
 	visible = true
 
 func show_survey() -> void:
@@ -81,6 +86,8 @@ func show_events() -> void:
 			_add_label("%s（未開始・要：%s 達成）" % [entry.title, entry.requires_title], true)
 		else:
 			_add_label("%s（%s）" % [entry.title, entry.state], true)
+			if entry.state == "進行中":
+				_add_label(entry.body, true)
 	if shown == 0:
 		_add_label("現在、未完了のイベントはありません。")
 	visible = true
