@@ -39,10 +39,17 @@ static var CHAIN := [
 		"title": "チュートリアル：資源を掘る",
 		"body": "菌はエネルギーだけでなく、金属・レアメタルも産出できます。株ごとの得意分野が影響し、代謝株は資源採取が得意です。地球圏（起点）を選び、「増援を送る」で代謝株を送ってみましょう。",
 		"requires": "tutorial_02_dispatch_trojans", "target_id": "chronos",
+		## chronos限定にすると、プレイヤーが（venus_04を見越して）代謝株を先に金星へ
+		## 直接送った場合にこのイベントだけ永久に未達成のまま残り、check_progress()が
+		## _active_idしか見ない実装と組み合わさって以降の金星・火星チェーン全体が
+		## 進まなくなる不具合があった。「任意の天体」まで緩めるとeuropa（最初から
+		## 代謝株コロニーが稼働中）で即達成になりチュートリアルとして機能しなくなるため、
+		## chronos（指示通り）とvenus（venus_04を見越して先に送った場合）だけを見る。
 		"check": func() -> bool:
-			for entry in Colonies.get_colony("chronos").get("species", []):
-				if entry.key == "metabolism":
-					return true
+			for target in ["chronos", "venus"]:
+				for entry in Colonies.get_colony(target).get("species", []):
+					if entry.key == "metabolism":
+						return true
 			return false,
 	},
 	{
@@ -74,6 +81,33 @@ static var CHAIN := [
 		"requires": "venus_05_species_emerged", "target_id": "venus",
 		"check": func() -> bool:
 			return Bodies.find_body("venus").get("atmosphere_type", "") == "earth_like",
+	},
+	{
+		"id": "mars_07_survey",
+		"title": "火星テラフォーミング：調査",
+		"body": "金星の次は火星（希薄なCO2大気）です。火星を選び、「調査船を送る」を実行しましょう。",
+		"requires": "venus_06_terraform_complete", "target_id": "mars",
+		"check": func() -> bool:
+			return Bodies.find_body("mars").get("explored", false),
+	},
+	{
+		"id": "mars_08_dispatch",
+		"title": "火星テラフォーミング：菌を送り込む",
+		"body": "火星に光合成株・胞子株・耐久株・代謝株の4株を送ってください（金星と同じく、複合適応が無いと個体数が増えても頭打ちになります）。",
+		"requires": "mars_07_survey", "target_id": "mars",
+		"check": func() -> bool:
+			var keys: Array = []
+			for entry in Colonies.get_colony("mars").get("species", []):
+				keys.append(entry.key)
+			return "photo" in keys and "spore" in keys and "armor" in keys and "metabolism" in keys,
+	},
+	{
+		"id": "mars_09_terraform_complete",
+		"title": "火星テラフォーミング：完了",
+		"body": "火星が地球型大気になりました。",
+		"requires": "mars_08_dispatch", "target_id": "mars",
+		"check": func() -> bool:
+			return Bodies.find_body("mars").get("atmosphere_type", "") == "earth_like",
 	},
 ]
 
@@ -144,17 +178,32 @@ func load_save_state(data: Dictionary) -> void:
 	_finished = false
 	_try_start_next()
 
-## Missions完了などゲーム状態が変わった後に呼ぶ。進行中イベントの達成条件を満たしていれば
-## 完了扱いにし、次のイベントを（あれば）開始する。
+## Missions完了などゲーム状態が変わった後に呼ぶ。_active_idだけでなくCHAIN全体を毎回
+## 先頭から見直し、requiresを満たし・check()も真になっているイベントを連鎖的に完了させる。
+## 「_active_idの1件だけを見る」実装だと、プレイヤーがガイドの順番通りに進めず先の操作を
+## 済ませてしまった場合（例：tutorial_03の指示通りchronosへ送らず、venus_04を見越して
+## 金星へ直接代謝株を送った等）、手前のイベントが未達成のまま残り続け、後ろの状態が
+## 実際には完了していても永久に気付けなかった（金星テラフォーミングが完了しているのに
+## イベント一覧に残り続け、火星のイベントへ進まない不具合の原因）。
 func check_progress() -> void:
-	if _active_id == "":
-		return
-	var event: Dictionary = _find(_active_id)
-	if event.is_empty() or not event.check.call():
-		return
-	_completed[_active_id] = true
-	event_completed.emit(_active_id)
-	_try_start_next()
+	var advanced := false
+	var completed_one := true
+	while completed_one:
+		completed_one = false
+		for event in CHAIN:
+			if _completed.has(event.id):
+				continue
+			if event.requires != "" and not _completed.has(event.requires):
+				break
+			if not event.check.call():
+				break
+			_completed[event.id] = true
+			event_completed.emit(event.id)
+			completed_one = true
+			advanced = true
+			break
+	if advanced:
+		_try_start_next()
 
 func _find(id: String) -> Dictionary:
 	for event in CHAIN:
