@@ -35,6 +35,10 @@ func _ready() -> void:
 	tech_graph.node_selected.connect(_on_tech_node_selected)
 	tech_graph.gui_input.connect(_on_tech_graph_gui_input)
 	tech_graph.show_menu = false  # ズーム・グリッド等のツールバーは初期状態のままでよく、UIを増やさない
+	## 技術の説明文の長さはノードごとにまちまちなため、ポップアップの高さを固定値にすると
+	## 長い説明で縦にはみ出す（逆に短い説明では無駄に余白が残る）。wrap_controlsで内容量に
+	## 合わせて都度サイズを合わせ直す。
+	tech_detail_popup.wrap_controls = true
 	## GraphEditは既に選択済みのノードを再クリックしてもnode_selectedを再発火しない
 	## （選択状態が変化しないため）。詳細ポップアップを閉じても選択状態はそのまま残るので、
 	## 同じノードをもう一度クリックしても2回目以降は詳細が開けなくなる不具合があった。
@@ -258,19 +262,61 @@ func show_tech_tree() -> void:
 	_clear_content()
 	scroll_container.visible = false
 	tech_graph.visible = true
-	_build_tech_graph()
+	## TECH/BRANCHESは実行中に変化しない定数のため、構造（フレーム・ノード配置・接続線）は
+	## 初回だけ組み立てれば十分。パネルを閉じて開き直すたびに_build_tech_graph()で全ノードを
+	## 破棄→再生成すると、GraphEdit内部の何らかのキャッシュが引き継がれてノードの高さが
+	## 異常に伸びる不具合があった（開発ボタンでの毎回の全再構築でも同様に再現したため、
+	## そちらもこの_refresh方式に切り替えている）。レベル・開発状況などの表示内容だけは
+	## 毎回最新化する必要があるため、既存ノードがあれば中身の更新に留める。
+	if _tech_graph_has_nodes():
+		_refresh_tech_graph_status()
+	else:
+		_build_tech_graph()
 	visible = true
+
+func _tech_graph_has_nodes() -> bool:
+	for child in tech_graph.get_children():
+		if child is GraphElement:
+			return true
+	return false
+
+## _build_tech_graph()を経ずに、既存ノードのレベル表示・色だけを最新化する（構造＝
+## フレーム・ノード配置・接続線はTECH/BRANCHESが不変な限り変わらないため作り直す必要が
+## 無い。show_tech_tree()のコメント・_build_tech_graph()のコメント参照）。
+func _refresh_tech_graph_status() -> void:
+	for child in tech_graph.get_children():
+		if not (child is GraphNode):
+			continue
+		var tech_id: String = child.name
+		if not Research.TECH.has(tech_id):
+			continue
+		var lv: int = Research.level_of(tech_id)
+		var max_lv: int = Research.max_level(tech_id)
+		var status_label: Label = child.get_child(0)
+		status_label.text = _tech_status_text(tech_id, lv, max_lv)
+		if max_lv > 0 and lv >= max_lv:
+			child.self_modulate = Color(0.290, 0.671, 0.620, 1.0)
+		elif not Research.is_unlocked(tech_id):
+			child.self_modulate = Color(1, 1, 1, 0.5)
+		else:
+			child.self_modulate = Color(1, 1, 1, 1)
 
 ## ブランチ(Research.BRANCHES)ごとにGraphFrameを1つ作り、そのブランチに属する技術を
 ## 縦に並べる。ブランチ間は横方向にずらして配置する簡易レイアウト（自動整列はしない）。
+## TECH/BRANCHESが不変な間は初回の1回しか呼ばない想定（show_tech_tree()参照）――
+## 破棄・再生成を繰り返すと、GraphEdit内部の何らかのキャッシュが引き継がれて
+## ノードの高さが異常に伸びる不具合があったため。
 func _build_tech_graph() -> void:
 	## GraphEditは接続線描画用の内部ノード(connections_layer)を非internalな通常の子として
 	## 持っているため、get_children()を無条件に全消去すると壊れる。GraphElement
-	## （GraphNode/GraphFrame）だけを対象にする。
+	## （GraphNode/GraphFrame）だけを対象にする。free()で即座に破棄する（queue_free()だと
+	## 実際の破棄がフレーム末まで遅延し、同一フレーム内で連続して呼ばれた場合に
+	## 古いノード分の情報が残ってしまう可能性があるため）。
+	## free()で即座に破棄してから作り直す。
 	for child in tech_graph.get_children():
 		if child is GraphElement:
 			tech_graph.remove_child(child)
-			child.queue_free()
+			child.free()
 
 	var col_width := 260.0
 	var row_height := 110.0
@@ -384,7 +430,7 @@ func _show_tech_detail(tech_id: String) -> void:
 		develop_btn.disabled = not Research.can_develop(tech_id)
 		develop_btn.pressed.connect(func():
 			Research.develop(tech_id)
-			_build_tech_graph()
+			_refresh_tech_graph_status()
 			_show_tech_detail(tech_id)
 		)
 		tech_detail_action_slot.add_child(develop_btn)
@@ -393,6 +439,10 @@ func _show_tech_detail(tech_id: String) -> void:
 		locked_label.text = "（未アンロック：前提技術が必要）"
 		tech_detail_action_slot.add_child(locked_label)
 
+	## wrap_controlsは内容が縮んでも直前のサイズを引きずることがあるため、reset_size()で
+	## 今回の内容ぶんに毎回作り直す（縦幅が伸びたままの技術の後で短い説明の技術を開いても
+	## 余白だらけにならないように）。
+	tech_detail_popup.reset_size()
 	tech_detail_popup.popup_centered()
 
 func show_help() -> void:

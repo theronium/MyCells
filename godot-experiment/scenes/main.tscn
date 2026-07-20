@@ -249,50 +249,6 @@ layout_mode = 2
 theme_override_constants/separation = 6
 visible = false
 
-[node name="EventPanel" type="PanelContainer" parent="."]
-visible = false
-layout_mode = 1
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -200.0
-offset_top = -90.0
-offset_right = 200.0
-offset_bottom = 90.0
-grow_horizontal = 2
-grow_vertical = 2
-theme_override_styles/panel = SubResource("StyleBoxFlat_detail_panel")
-script = ExtResource("7")
-
-[node name="Margin" type="MarginContainer" parent="EventPanel"]
-layout_mode = 2
-theme_override_constants/margin_left = 16
-theme_override_constants/margin_top = 16
-theme_override_constants/margin_right = 16
-theme_override_constants/margin_bottom = 16
-
-[node name="VBox" type="VBoxContainer" parent="EventPanel/Margin"]
-layout_mode = 2
-theme_override_constants/separation = 8
-
-[node name="Header" type="HBoxContainer" parent="EventPanel/Margin/VBox"]
-layout_mode = 2
-
-[node name="Title" type="Label" parent="EventPanel/Margin/VBox/Header"]
-layout_mode = 2
-size_flags_horizontal = 3
-text = "..."
-theme_override_font_sizes/font_size = 16
-
-[node name="CloseButton" type="Button" parent="EventPanel/Margin/VBox/Header"]
-layout_mode = 2
-text = "✕"
-
-[node name="Body" type="Label" parent="EventPanel/Margin/VBox"]
-layout_mode = 2
-autowrap_mode = 3
-
 [node name="Overlay" type="PanelContainer" parent="."]
 visible = false
 layout_mode = 1
@@ -375,6 +331,7 @@ layout_mode = 2
 text = "✕"
 
 [node name="Desc" type="Label" parent="Overlay/TechDetailPopup/Margin/VBox"]
+custom_minimum_size = Vector2(380, 0)
 layout_mode = 2
 autowrap_mode = 3
 
@@ -384,3 +341,47 @@ layout_mode = 2
 [node name="ActionSlot" type="VBoxContainer" parent="Overlay/TechDetailPopup/Margin/VBox"]
 layout_mode = 2
 theme_override_constants/separation = 6
+
+[node name="EventPanel" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 1
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -200.0
+offset_top = -90.0
+offset_right = 200.0
+offset_bottom = 90.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_detail_panel")
+script = ExtResource("7")
+
+[node name="Margin" type="MarginContainer" parent="EventPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 16
+theme_override_constants/margin_top = 16
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_bottom = 16
+
+[node name="VBox" type="VBoxContainer" parent="EventPanel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Header" type="HBoxContainer" parent="EventPanel/Margin/VBox"]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="EventPanel/Margin/VBox/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "..."
+theme_override_font_sizes/font_size = 16
+
+[node name="CloseButton" type="Button" parent="EventPanel/Margin/VBox/Header"]
+layout_mode = 2
+text = "✕"
+
+[node name="Body" type="Label" parent="EventPanel/Margin/VBox"]
+layout_mode = 2
+autowrap_mode = 3
