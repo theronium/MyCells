@@ -135,3 +135,6 @@ func _advance_terraform(body: Dictionary, colony: Dictionary) -> void:
 	body["terraform_progress"] = overall
 
 	Bodies.apply_terraform_progress(body, stored)
+	# 放射線軸はATMOSPHERE_TARGETS（atmosphere_type判定）とは独立にテラスフィア専用で
+	# 収束させる（environment.md「テラスフィア」、Bodies.apply_radiation_shielding参照）。
+	Bodies.apply_radiation_shielding(body)

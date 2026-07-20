@@ -134,16 +134,19 @@ const AXIS_CLASSES := {
 		"temp": [20, 45], "pressure": [80, 95], "gravity": [80, 95],
 		"radiation": [20, 40], "acid": [0, 8], "atmosphere_type": "vacuum", "thermal_leaning": "cold",
 		"composition_weights": {"metal": 0.2, "rock": 0.4, "ice": 0.4},  # S型・C型が中心、M型は少数派
+		"radius_range": [5, 300],  # ケレス(470km)は個別の実測値を持つため、この範囲には含めない
 	},
 	"trojan": {
 		"temp": [15, 35], "pressure": [80, 95], "gravity": [80, 95],
 		"radiation": [15, 25], "acid": [0, 5], "atmosphere_type": "vacuum", "thermal_leaning": "cold",
 		"composition_weights": {"metal": 0.05, "rock": 0.35, "ice": 0.6},  # D型・P型（炭素質）が大半
+		"radius_range": [5, 100],
 	},
 	"kuiper": {
 		"temp": [35, 55], "pressure": [88, 97], "gravity": [90, 98],
 		"radiation": [10, 25], "acid": [0, 5], "atmosphere_type": "vacuum", "thermal_leaning": "cold",
 		"composition_weights": {"metal": 0.02, "rock": 0.13, "ice": 0.85},  # 太陽系最遠部、氷天体がほぼ全て
+		"radius_range": [10, 600],  # 冥王星(1188km)・カロン(606km)は個別の実測値を持つため除く
 	},
 	# タイタンは土星の他の氷衛星（jovian_outerを流用）と違い、濃い窒素・メタン大気を持つため
 	# 専用クラスを設ける。気圧は実際の値（約1.45atm）が地球に近く低めな一方、
@@ -180,7 +183,7 @@ const BODIES_TEMPLATE := [
 	{
 		"id": "mercury", "name": "水星", "orbit_radius": 70.0, "orbit_months": 2.9,
 		"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
-		"info": "未調査。組成・環境が判明していない。",
+		"info": "未調査。組成・環境が判明していない。", "radius_km": 2440.0,
 	},
 	{
 		"id": "venus", "name": "金星", "orbit_radius": 110.0, "orbit_months": 7.4,
@@ -189,6 +192,7 @@ const BODIES_TEMPLATE := [
 		"axes": {"temp": 90, "pressure": 85, "gravity": 0, "radiation": 8, "acid": 80},
 		"atmosphere_type": "sulfuric", "thermal_leaning": "hot", "terraform_progress": 4,
 		"terraform_progress_by_group": {"atmosphere": 4.0, "sulfur": 4.0}, "composition": "rock",
+		"radius_km": 6052.0,
 	},
 	{
 		"id": "chronos", "name": "地球圏（起点）", "orbit_radius": 150.0, "orbit_months": 12.0,
@@ -200,28 +204,36 @@ const BODIES_TEMPLATE := [
 		# 起点であるはずの地球圏の気温として矛盾していたため0へ修正。
 		"axes": {"temp": 0, "pressure": 5, "gravity": 0, "radiation": 7, "acid": 3},
 		"atmosphere_type": "earth_like", "thermal_leaning": "cold", "composition": "rock",
+		"radius_km": 6371.0,
+		# エリアに施設が既に建った状態でのスタートを想定（habitation.md「エリア」）。
+		# 重力順応技術の研究状況に関わらずテラスフィアの重力軸を満たした扱いにし、
+		# 稼働中の施設群が生む汚染濃度にも十分な余裕を持たせる（is_natural_terasphere参照）。
+		"gravity_adapted": true, "terasphere_pollution_threshold": 50.0,
 	},
 	{
 		"id": "mars", "name": "火星", "orbit_radius": 190.0, "orbit_months": 22.6,
 		"status": "uncolonized", "eu": null, "purpose": "改", "explored": false, "has_moons": true,
 		"info": "未調査。組成・環境が判明していない（希薄なCO2大気――将来のテラフォーミング候補）。",
+		"radius_km": 3390.0,
 		"moons": [
 			{
 				"id": "phobos", "name": "フォボス", "host_id": "mars",
 				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
 				"info": "未調査。捕獲小惑星説が有力な、火星に最も近い衛星と推測される。",
+				"radius_km": 11.0,
 			},
 			{
 				"id": "deimos", "name": "ダイモス", "host_id": "mars",
 				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
 				"info": "未調査。フォボスよりさらに小さい、火星の外側の衛星と推測される。",
+				"radius_km": 6.0,
 			},
 		],
 	},
 	{
 		"id": "ceres", "name": "ケレス", "orbit_radius": 240.0, "orbit_months": 55.3,
 		"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
-		"info": "未調査。小惑星帯唯一の準惑星、水を含む地殻を持つと推測される。",
+		"info": "未調査。小惑星帯唯一の準惑星、水を含む地殻を持つと推測される。", "radius_km": 470.0,
 	},
 	{
 		"id": "belt", "name": "小惑星帯", "orbit_radius": 240.0, "orbit_months": 45.0,
@@ -246,7 +258,7 @@ const BODIES_TEMPLATE := [
 			{
 				"id": "io", "name": "イオ", "host_id": "jupiter",
 				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
-				"info": "未調査。活火山・高放射線環境と推測される。",
+				"info": "未調査。活火山・高放射線環境と推測される。", "radius_km": 1822.0,
 			},
 			{
 				"id": "europa", "name": "エウロパ", "host_id": "jupiter",
@@ -254,16 +266,17 @@ const BODIES_TEMPLATE := [
 				"info": "ガス資源採取が安定稼働。潮汐熱を利用した浮遊菌糸コロニー。",
 				"axes": {"temp": 60, "pressure": 90, "gravity": 90, "radiation": 90, "acid": 3},
 				"atmosphere_type": "vacuum", "thermal_leaning": "cold", "composition": "ice",
+				"radius_km": 1560.0,
 			},
 			{
 				"id": "ganymede", "name": "ガニメデ", "host_id": "jupiter",
 				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
-				"info": "未調査。太陽系最大の衛星・固有磁場あり。",
+				"info": "未調査。太陽系最大の衛星・固有磁場あり。", "radius_km": 2634.0,
 			},
 			{
 				"id": "callisto", "name": "カリスト", "host_id": "jupiter",
 				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
-				"info": "未調査。放射線帯の外側・比較的静穏と推測される。",
+				"info": "未調査。放射線帯の外側・比較的静穏と推測される。", "radius_km": 2410.0,
 			},
 		],
 	},
@@ -278,36 +291,38 @@ const BODIES_TEMPLATE := [
 				"id": "janus", "name": "ヤヌス", "host_id": "saturn",
 				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
 				"info": "未調査。エピメテウスとほぼ同じ軌道を共有し、数年おきに軌道を入れ替える馬蹄型軌道の片割れと推測される。",
+				"radius_km": 90.0,
 			},
 			{
 				"id": "epimetheus", "name": "エピメテウス", "host_id": "saturn",
 				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
 				"info": "未調査。ヤヌスとほぼ同じ軌道を共有し、数年おきに軌道を入れ替える馬蹄型軌道の片割れと推測される。",
+				"radius_km": 58.0,
 			},
 			{
 				"id": "mimas", "name": "ミマス", "host_id": "saturn",
 				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
-				"info": "未調査。巨大クレーターが目立つ小型の氷衛星と推測される。",
+				"info": "未調査。巨大クレーターが目立つ小型の氷衛星と推測される。", "radius_km": 198.0,
 			},
 			{
 				"id": "enceladus", "name": "エンケラドゥス", "host_id": "saturn",
 				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
-				"info": "未調査。氷火山による水噴出が観測されている氷衛星と推測される。",
+				"info": "未調査。氷火山による水噴出が観測されている氷衛星と推測される。", "radius_km": 252.0,
 			},
 			{
 				"id": "rhea", "name": "レア", "host_id": "saturn",
 				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
-				"info": "未調査。土星第二の大きさを持つ氷衛星と推測される。",
+				"info": "未調査。土星第二の大きさを持つ氷衛星と推測される。", "radius_km": 764.0,
 			},
 			{
 				"id": "titan", "name": "タイタン", "host_id": "saturn",
 				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
-				"info": "未調査。濃い窒素大気とメタンの海を持つ衛星と推測される。",
+				"info": "未調査。濃い窒素大気とメタンの海を持つ衛星と推測される。", "radius_km": 2575.0,
 			},
 			{
 				"id": "iapetus", "name": "イアペトゥス", "host_id": "saturn",
 				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
-				"info": "未調査。両半球で明暗が極端に異なる氷衛星と推測される。",
+				"info": "未調査。両半球で明暗が極端に異なる氷衛星と推測される。", "radius_km": 735.0,
 			},
 		],
 	},
@@ -321,27 +336,27 @@ const BODIES_TEMPLATE := [
 			{
 				"id": "miranda", "name": "ミランダ", "host_id": "uranus",
 				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
-				"info": "未調査。断崖絶壁が入り組む複雑な地形を持つ衛星と推測される。",
+				"info": "未調査。断崖絶壁が入り組む複雑な地形を持つ衛星と推測される。", "radius_km": 236.0,
 			},
 			{
 				"id": "ariel", "name": "アリエル", "host_id": "uranus",
 				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
-				"info": "未調査。比較的明るい氷質の地表を持つ衛星と推測される。",
+				"info": "未調査。比較的明るい氷質の地表を持つ衛星と推測される。", "radius_km": 579.0,
 			},
 			{
 				"id": "umbriel", "name": "ウンブリエル", "host_id": "uranus",
 				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
-				"info": "未調査。天王星の衛星の中でも特に暗い地表を持つと推測される。",
+				"info": "未調査。天王星の衛星の中でも特に暗い地表を持つと推測される。", "radius_km": 585.0,
 			},
 			{
 				"id": "titania", "name": "チタニア", "host_id": "uranus",
 				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
-				"info": "未調査。天王星最大の衛星、峡谷地形が広がると推測される。",
+				"info": "未調査。天王星最大の衛星、峡谷地形が広がると推測される。", "radius_km": 789.0,
 			},
 			{
 				"id": "oberon", "name": "オベロン", "host_id": "uranus",
 				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
-				"info": "未調査。天王星の衛星群の最外周、クレーターが目立つと推測される。",
+				"info": "未調査。天王星の衛星群の最外周、クレーターが目立つと推測される。", "radius_km": 761.0,
 			},
 		],
 	},
@@ -355,7 +370,7 @@ const BODIES_TEMPLATE := [
 			{
 				"id": "triton", "name": "トリトン", "host_id": "neptune",
 				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
-				"info": "未調査。逆行軌道を持つ、カイパーベルト起源の捕獲天体と推測される。",
+				"info": "未調査。逆行軌道を持つ、カイパーベルト起源の捕獲天体と推測される。", "radius_km": 1353.0,
 			},
 		],
 	},
@@ -370,11 +385,13 @@ const BODIES_TEMPLATE := [
 		"id": "pluto", "name": "冥王星", "orbit_radius": 595.0, "orbit_months": 2977.1,
 		"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
 		"info": "未調査。カイパーベルト内縁の準惑星、カロンとほぼ同サイズの二重天体を成すと推測される。",
+		"radius_km": 1188.0,
 	},
 	{
 		"id": "charon", "name": "カロン", "orbit_radius": 600.0, "orbit_months": 2977.1,
 		"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
 		"info": "未調査。冥王星とほぼ同サイズの衛星（準惑星）、共通重心は冥王星の外にあると推測される。",
+		"radius_km": 606.0,
 	},
 ]
 
@@ -511,6 +528,64 @@ static func get_orbit_radius(body: Dictionary) -> float:
 static func is_beyond_snow_line(body: Dictionary) -> bool:
 	return get_orbit_radius(body) > SNOW_LINE_RADIUS
 
+const AREA_RADIUS_DIVISOR := 400.0
+const AREA_COUNT_MIN := 1
+const AREA_COUNT_MAX := 20
+
+## habitation.md「エリア数の算出（半径ベース）」。radius_kmを持たない天体（固体面の無い
+## ガス惑星等）はエリア概念自体が無いためAREA_COUNT_MINを返す。研究ツリーによる拡張分は
+## この初期値に別途加算する（habitation.md参照、本関数はベース値のみ）。
+static func area_count(body: Dictionary) -> int:
+	var radius: float = float(body.get("radius_km", 0.0))
+	if radius <= 0.0:
+		return AREA_COUNT_MIN
+	return clampi(roundi(radius / AREA_RADIUS_DIVISOR), AREA_COUNT_MIN, AREA_COUNT_MAX)
+
+const TERASPHERE_AXIS_THRESHOLD := 10.0
+const TERASPHERE_POLLUTION_THRESHOLD := 10.0
+const TERASPHERE_TARGET_RADIATION := 7.0  # chronosの実測値に合わせる
+
+## environment.md「テラスフィア」。天体の自然環境（axes）が全軸で閾値以内、かつ汚染濃度も
+## 閾値以内であることを指す。ジオデシックドーム・コスモシェルが提供する人工的な同等効果とは
+## 別枠（habitation.md参照）──建造物側のプロパティはこの関数を経由せず別途判定する。
+##
+## chronosは「エリアに既に施設が建った状態でのスタート」を想定しているため2点の例外を持つ：
+## (1) gravity_adapted=trueで重力順応技術の研究状況とは無関係に重力軸を満たした扱いにする
+##     （地球の重力対策は前提として既に確立している、という設定）
+## (2) terasphere_pollution_thresholdで汚染濃度の許容閾値を天体ごとに上書きできるようにし、
+##     chronosには最初から稼働している施設群の汚染濃度に対して十分な余裕を持たせる
+## どちらも判定自体は動的なまま（固定でtrueを返す特別扱いにはしない）――将来、汚染濃度が
+## 極端に悪化すればchronosでもテラスフィアを失いうる、という一貫性を保つため。
+static func is_natural_terasphere(body: Dictionary) -> bool:
+	var axes: Dictionary = body.get("axes", {})
+	if axes.is_empty():
+		return false
+	for axis in ["temp", "pressure", "radiation", "acid"]:
+		if float(axes.get(axis, 100.0)) > TERASPHERE_AXIS_THRESHOLD:
+			return false
+	# 重力は惑星質量を変える手段が無いため、研究（重力順応技術）を前提技術として扱う
+	# （habitation.md「重力順応技術」参照）。未研究の間は実際のgravity値に関わらず常に
+	# 未達成とする（body.gravity_adaptedがtrueの天体はこの限りでない）。
+	if Research.level_of("gravity_adaptation") <= 0 and not body.get("gravity_adapted", false):
+		return false
+	var pollution_threshold: float = float(body.get("terasphere_pollution_threshold", TERASPHERE_POLLUTION_THRESHOLD))
+	if float(body.get("pollution", 0.0)) > pollution_threshold:
+		return false
+	return true
+
+## 磁場生成種（species.md「防護系」）による放射線軸の収束。ATMOSPHERE_TARGETS／
+## atmosphere_typeの判定とは完全に独立させる──放射線・重力はテラスフィア専用の上乗せ
+## 要素であり、既存のテラフォーミング完了（atmosphere_typeがearth_likeになるか）の必須
+## 条件には含めない、という設計上の区別のため（environment.md「テラスフィア」参照）。
+static func apply_radiation_shielding(body: Dictionary) -> void:
+	if not body.has("axes") or not body.axes.has("radiation"):
+		return
+	if not body.has("radiation_original"):
+		body["radiation_original"] = body.axes.radiation
+	var progress: float = float(body.get("terraform_progress_by_group", {}).get("radiation", 0.0))
+	var t: float = clamp(progress / 100.0, 0.0, 1.0)
+	body.axes["radiation"] = roundi(lerp(float(body.radiation_original), TERASPHERE_TARGET_RADIATION, t))
+
 static func is_swarm(id: String) -> bool:
 	return find_body(id).get("is_swarm", false)
 
@@ -599,12 +674,14 @@ static func discover_new_body(swarm_id: String) -> Dictionary:
 	var axis_class: String = swarm.get("axis_class", "trojan" if swarm.has("host_id") else "belt")
 	var comp_key: String = weighted_composition_key(axis_class)
 	var rolled: Dictionary = roll_axes(axis_class)
+	var radius_range: Array = AXIS_CLASSES.get(axis_class, {}).get("radius_range", [5, 100])
 	var new_id: String = "%s-%03d" % [prefix, counter]
 	var new_body := {
 		"id": new_id, "name": new_id, "host_id": swarm_id,
 		"status": "uncolonized", "eu": null, "purpose": "", "explored": true,
 		"composition": comp_key, "axes": rolled.axes, "atmosphere_type": rolled.atmosphere_type,
 		"thermal_leaning": rolled.thermal_leaning,
+		"radius_km": float(randi_range(int(radius_range[0]), int(radius_range[1]))),
 		"info": "新規発見天体。%s" % composition_text(comp_key),
 	}
 	if not swarm.has("discovered"):

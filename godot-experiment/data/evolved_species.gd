@@ -73,6 +73,21 @@ const EVOLVED_SPECIES := {
 			"requires_atmosphere": "sulfuric",
 		},
 	},
+	## species.mdクロステーブルでは「耐久株＋共生株」の2株配合だが、現状のcheck_emergence()は
+	## parent_key1つしか見ない実装のため、耐久株（防護の主軸）単独に単純化する。放射線遮蔽は
+	## atmosphere_typeに関係なく機能するテラスフィア専用の収束軸（Bodies.apply_radiation_shielding
+	## 参照）で、ATMOSPHERE_TARGETSのテラフォーミング完了判定には含めない。
+	"field_generator": {
+		"key": "field_generator", "label": "磁場生成種",
+		"desc": "群全体で微弱な疑似磁場を形成し、帯電粒子を偏向する。天体規模まで拡大すると放射線影響値そのものを地球型へ収束させる。",
+		"resistance": {"temp": 15, "pressure": 15, "gravity": 15, "radiation": 40, "acid": 15},
+		"energy_level": 1, "growth_level": 1, "metal_level": 0, "rare_metal_level": 0,
+		"parent_key": "armor", "terraform_axis_group": "radiation",
+		"emergence": {
+			"population_threshold": 150.0, "min_compat": 0.5, "months_required": 6,
+			"requires_atmosphere": "any",
+		},
+	},
 }
 
 ## Strains.find()の代わりに使う、進化種も解決できるlookup。基本株を優先して探す
