@@ -13,6 +13,7 @@ const MUTABLE_BODY_FIELDS := [
 	"explored", "composition", "axes", "atmosphere_type", "thermal_leaning", "axes_original",
 	"terraform_progress", "terraform_progress_by_group", "emergence_progress",
 	"status", "purpose", "info", "eu", "metal", "rare_metal",
+	"pollution", "radiation_original",
 ]
 
 func _ready() -> void:
@@ -72,6 +73,7 @@ func _write_save(filename: String, display_name: String, elapsed_days: int, ui_s
 		},
 		"events": Events.get_save_state(),
 		"research": Research.get_save_state(),
+		"habitation": Habitation.get_save_state(),
 	}
 	var file := FileAccess.open(SAVE_DIR + filename, FileAccess.WRITE)
 	file.store_string(JSON.stringify(data))
@@ -100,6 +102,7 @@ func load_game(filename: String) -> Dictionary:
 
 	Events.load_save_state(data.get("events", {}))
 	Research.load_save_state(data.get("research", {}))
+	Habitation.load_save_state(data.get("habitation", {}))
 
 	var ui: Dictionary = data.get("ui", {})
 	return {

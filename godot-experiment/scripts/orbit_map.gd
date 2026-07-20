@@ -74,6 +74,7 @@ func _process(delta: float) -> void:
 		if day_of_month == 1:
 			Colonies.monthly_tick()
 			Economy.monthly_tick()
+			Habitation.monthly_tick()
 		if _last_day == new_day:
 			date_changed.emit(year, month_of_year, day_of_month)
 		advanced = true

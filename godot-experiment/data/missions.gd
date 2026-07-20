@@ -11,6 +11,7 @@ const BASE_DAYS := 10.0
 const DAYS_PER_MONTH_DIFF := 2.0
 const SURVEY_COST := 300.0
 const DISPATCH_COST := 800.0  # 1株あたり。複数選択時は選んだ株数に比例する
+const MIGRATE_COST := 4000.0  # 1隻あたり。Research.population_per_ship()ぶんの人口を運ぶ
 
 var active: Array = []  # [{uid, target_id, target_name, kind, species_keys, species_labels, days_left, total_days}]
 var _next_uid: int = 0
@@ -66,6 +67,21 @@ func start_dispatch(body: Dictionary, species_keys: Array, species_labels: Array
 		"uid": _next_uid, "target_id": body.id, "target_name": body.name, "kind": "dispatch",
 		"species_keys": species_keys, "species_labels": species_labels,
 		"days_left": days, "total_days": days,
+	})
+	_next_uid += 1
+	missions_changed.emit()
+	return true
+
+## research.md「移民実施」。地球圏（chronos）起点で移民船を派遣する（gameloop.md②の
+## 航行の枠組みを人間輸送に流用）。Habitation.can_migrate()で居住区の空き容量・
+## 移民船建造技術のLv1以上を確認済みであることが前提（main.gd呼び出し側で判定する）。
+func start_migration(body: Dictionary) -> bool:
+	if not Economy.spend(MIGRATE_COST):
+		return false
+	var days := calc_travel_days(Bodies.get_orbit_months(body))
+	active.append({
+		"uid": _next_uid, "target_id": body.id, "target_name": body.name, "kind": "migrate",
+		"species_keys": [], "species_labels": [], "days_left": days, "total_days": days,
 	})
 	_next_uid += 1
 	missions_changed.emit()

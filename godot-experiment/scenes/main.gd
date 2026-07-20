@@ -48,6 +48,7 @@ func _ready() -> void:
 	orbit_map.select_first()
 
 	_seed_initial_colonies()
+	_seed_initial_habitation()
 
 	for i in range(SPEED_OPTIONS.size()):
 		_speed_option.add_item("x%d" % int(SPEED_OPTIONS[i]), i)
@@ -104,6 +105,21 @@ func _seed_initial_colonies() -> void:
 	Colonies.start_colony("venus", ["armor"], ["耐久株"])
 	Colonies.start_colony("europa", ["metabolism"], ["代謝株"])
 	Colonies.start_colony("chronos", ["photo", "spore", "motor"], ["光合成株", "胞子株", "運動株"])
+
+## 地球圏はhabitation.md「エリアに既に施設が建った状態でのスタート」を想定した設定
+## （environment.md「テラスフィア」のgravity_adapted・terasphere_pollution_threshold設定と
+## 同じ理由）。Research/Economyのコストを経由せず、Habitation.zonesへ直接初期状態を書き込む
+## （_seed_initial_coloniesと同じ、初期フレーバーとしての直接注入パターン）。
+func _seed_initial_habitation() -> void:
+	var zone: Dictionary = Habitation.get_zone("chronos")
+	zone.areas[0].facility = "habitat"
+	zone.areas[1].facility = "habitat"
+	zone.areas[2].facility = "farm"
+	zone.areas[3].facility = "power_plant"
+	zone.areas[4].facility = "stabilizer"
+	zone.areas[5].facility = "purifier"
+	zone.population = 180.0
+	zone.stability = 100.0
 
 func _process(delta: float) -> void:
 	_detail_refresh_timer += delta
@@ -211,6 +227,7 @@ func _on_new_game_requested() -> void:
 	Research.reset()
 	Missions.reset()
 	Events.reset()
+	Habitation.reset()
 	get_tree().reload_current_scene()
 
 func _on_mission_completed(target_id: String, kind: String, species_keys: Array) -> void:
@@ -229,6 +246,11 @@ func _on_mission_completed(target_id: String, kind: String, species_keys: Array)
 			Bodies.mark_reinforced(target_id, "・".join(labels))
 		else:
 			Bodies.mark_colonized(target_id, "・".join(labels))
+	elif kind == "migrate":
+		# research.md「移民実施（ミッションフロー）」：到達→用途を「住」に変更→
+		# habitation.md「管理区域」の効果が起動。
+		Habitation.add_population(target_id, Research.population_per_ship())
+		Bodies.find_body(target_id)["purpose"] = "住"
 
 	orbit_map.refresh_dot(target_id)
 	if detail_panel.is_relevant(target_id):

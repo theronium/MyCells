@@ -19,6 +19,7 @@ signal development_started(tech_id: String, days: int)
 const BRANCHES := {
 	"space": {"label": "宇宙特有技術", "color": Color(0.890, 0.635, 0.302, 0.35)},
 	"fungal": {"label": "菌種", "color": Color(0.290, 0.671, 0.620, 0.35)},
+	"migration": {"label": "移民", "color": Color(0.55, 0.55, 0.85, 0.35)},
 }
 
 ## levels: [{cost, dev_days, ...効果...}, ...]。配列のインデックス0がLv1の内容（Lv0は
@@ -43,6 +44,40 @@ const TECH := {
 			{"cost": 2000.0, "dev_days": 30, "resistance_mult": 1.15},
 			{"cost": 4000.0, "dev_days": 45, "resistance_mult": 1.3},
 			{"cost": 7000.0, "dev_days": 60, "resistance_mult": 1.45, "snow_line_bonus": 1.4},
+		],
+	},
+	"gravity_adaptation": {
+		"id": "gravity_adaptation", "name": "重力順応技術", "branch": "migration",
+		"desc": "人工重力アシスト構造・強化外骨格等で重力の影響を構造的に相殺する（移民ブランチ）。惑星の質量そのものを変えるわけではないが、environment.md「テラスフィア」の重力軸判定を有効化する前提技術になる。宇宙特有技術ブランチと同様、天体側の状態がゲートになるためrequiresは空。",
+		"requires": [],
+		"levels": [
+			{"cost": 6000.0, "dev_days": 45},
+		],
+	},
+	"geodesic_dome": {
+		"id": "geodesic_dome", "name": "ジオデシックドーム", "branch": "migration",
+		"desc": "半球ドームでエリア単位のテラスフィア環境を人工的に提供する（移民ブランチ）。天体の環境データ（axes）は書き換えず、建造物自身がプロパティとして持つ（habitation.md「トリガー条件・コスモシェルの規模」参照）。研究解放後、Habitation.build_facility()でエリアに実際に建設する。ドーム自体は気温・気圧・放射線は遮断できても天体固有の重力までは変えられないため、重力順応技術を前提とする。",
+		"requires": [{"tech_id": "gravity_adaptation", "min_level": 1}],
+		"levels": [
+			{"cost": 4000.0, "dev_days": 30},
+		],
+	},
+	"cosmo_shell": {
+		"id": "cosmo_shell", "name": "コスモシェル", "branch": "migration",
+		"desc": "天体全体を覆う全球シェルで、天体単位のテラスフィア環境を提供する（メガストラクチャー級）。ジオデシックドームの上位互換で、既存のジオデシックへの投資は持ち越されない（habitation.md「アップグレード時の扱い」参照）。",
+		"requires": [{"tech_id": "geodesic_dome", "min_level": 1}],
+		"levels": [
+			{"cost": 60000.0, "dev_days": 90},
+		],
+	},
+	"migrant_ship": {
+		"id": "migrant_ship", "name": "移民船建造", "branch": "migration",
+		"desc": "地球圏から人間居住が可能な天体へ移民船を派遣する（移民ブランチ）。居住区を含む管理区域施設（居住区・農場・発電所・浄化施設・安定化施設・通信中継施設）は全てLv1で一括解放する。requiresは空（天体側のテラスフィア状態がゲートになるため）。",
+		"requires": [],
+		"levels": [
+			{"cost": 5000.0, "dev_days": 30, "population_per_ship": 50.0},
+			{"cost": 8000.0, "dev_days": 45, "population_per_ship": 100.0},
+			{"cost": 12000.0, "dev_days": 60, "population_per_ship": 200.0},
 		],
 	},
 }
@@ -141,6 +176,14 @@ func resistance_multiplier() -> float:
 ## Bodies.is_beyond_snow_line()と組み合わせてCompat.effective_compatibility()が使う。
 func snow_line_bonus_multiplier() -> float:
 	return _current_level_effect_product("snow_line_bonus")
+
+## 移民船1隻あたりの輸送人数（migrant_shipの現在レベルのlevels[]から直接参照）。
+## 他の倍率系（_current_level_effect_product）と違い他技術と掛け合わせる値ではないため専用にする。
+func population_per_ship() -> float:
+	var lv: int = level_of("migrant_ship")
+	if lv <= 0:
+		return 0.0
+	return float(TECH["migrant_ship"].levels[lv - 1].get("population_per_ship", 0.0))
 
 ## 「ニューゲーム」用。
 func reset() -> void:
