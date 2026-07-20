@@ -17,6 +17,7 @@ signal request_moon_view(planet_id: String)
 @onready var info_label: Label = $Margin/ScrollContainer/VBox/Info
 @onready var env_section: VBoxContainer = $Margin/ScrollContainer/VBox/EnvSection
 @onready var terraform_section: VBoxContainer = $Margin/ScrollContainer/VBox/TerraformSection
+@onready var habitation_section: VBoxContainer = $Margin/ScrollContainer/VBox/HabitationSection
 @onready var action_button: LinkButton = $Margin/ScrollContainer/VBox/Action
 @onready var discovered_list: VBoxContainer = $Margin/ScrollContainer/VBox/DiscoveredList
 @onready var moons_list: VBoxContainer = $Margin/ScrollContainer/VBox/MoonsList
@@ -51,6 +52,7 @@ func show_body(body: Dictionary) -> void:
 
 	_update_env_section(body)
 	_update_terraform_section(body)
+	_update_habitation_section(body)
 	_update_action_button(body)
 	_render_list(body.get("discovered", []) if Bodies.is_swarm(body.id) else [], "発見済み天体（%d件）")
 	_update_moon_view_button(body)
@@ -217,6 +219,113 @@ func _update_terraform_section(body: Dictionary) -> void:
 	var progress_label := Label.new()
 	progress_label.text = "進捗：%d%%" % int(body.get("terraform_progress", 0))
 	terraform_section.add_child(progress_label)
+
+## design/habitation.md「管理区域」。半径データを持つ探査済み天体（＝固体面のある天体、
+## ガス惑星は対象外）にのみ表示する。_update_moon_view_button()と同じ理由で、ラベル・
+## ボタン類は初回だけ生成し、以降は表示・有効状態・バインドの更新のみに留める
+## （定期refresh()のたびに破棄・再生成すると、クリックの押下～離しの間に消えて
+## 反応しなくなることがあるため）。
+var _habitation_status_label: Label = null
+var _habitation_area_label: Label = null
+var _habitation_population_label: Label = null
+var _habitation_stability_label: Label = null
+var _habitation_pollution_label: Label = null
+var _geodesic_button: LinkButton = null
+var _cosmo_shell_button: LinkButton = null
+var _facility_buttons: Dictionary = {}  # facility_key -> LinkButton
+var _migrate_button: LinkButton = null
+
+func _update_habitation_section(body: Dictionary) -> void:
+	if not body.get("explored", false) or not body.has("radius_km"):
+		habitation_section.visible = false
+		return
+	habitation_section.visible = true
+
+	if _habitation_status_label == null:
+		var header := Label.new()
+		header.text = "管理区域"
+		header.add_theme_font_size_override("font_size", 13)
+		habitation_section.add_child(header)
+
+		_habitation_status_label = Label.new()
+		habitation_section.add_child(_habitation_status_label)
+		_habitation_area_label = Label.new()
+		habitation_section.add_child(_habitation_area_label)
+		_habitation_population_label = Label.new()
+		habitation_section.add_child(_habitation_population_label)
+		_habitation_stability_label = Label.new()
+		habitation_section.add_child(_habitation_stability_label)
+		_habitation_pollution_label = Label.new()
+		habitation_section.add_child(_habitation_pollution_label)
+
+		_geodesic_button = UiStyle.make_link("")
+		habitation_section.add_child(_geodesic_button)
+		_cosmo_shell_button = UiStyle.make_link("")
+		habitation_section.add_child(_cosmo_shell_button)
+		for facility_key in Habitation.FACILITIES:
+			var btn := UiStyle.make_link("")
+			habitation_section.add_child(btn)
+			_facility_buttons[facility_key] = btn
+		_migrate_button = UiStyle.make_link("")
+		habitation_section.add_child(_migrate_button)
+
+	var body_id: String = body.id
+	var zone: Dictionary = Habitation.get_zone(body_id)
+
+	var terasphere_text: String
+	if zone.cosmo_shell:
+		terasphere_text = "コスモシェル"
+	elif Bodies.is_natural_terasphere(body):
+		terasphere_text = "自然環境（テラスフィア）"
+	else:
+		var geodesic_count := 0
+		for a in zone.areas:
+			if a.structure == "geodesic":
+				geodesic_count += 1
+		terasphere_text = "ジオデシックドーム x%d" % geodesic_count if geodesic_count > 0 else "なし"
+	_habitation_status_label.text = "テラスフィア：%s" % terasphere_text
+
+	var used_areas := 0
+	for a in zone.areas:
+		if a.structure != "" or a.facility != "":
+			used_areas += 1
+	_habitation_area_label.text = "エリア：%d/%d 使用" % [used_areas, zone.areas.size()]
+
+	_habitation_population_label.text = "人口：%d/%d" % [
+		roundi(zone.population), roundi(Habitation.population_capacity(body_id))
+	]
+	_habitation_stability_label.text = "政情値：%d" % roundi(zone.stability)
+	_habitation_pollution_label.text = "汚染濃度：%d" % roundi(body.get("pollution", 0.0))
+
+	## コスモシェルが既にあればジオデシック・コスモシェルどちらも今更建てる意味が無いため隠す。
+	var show_shell_buttons: bool = not zone.cosmo_shell
+	_update_habitation_button(_geodesic_button, "ジオデシックドームを建設", Habitation.GEODESIC_COST,
+		Habitation.can_build_geodesic(body_id), show_shell_buttons,
+		func(): Habitation.build_geodesic(body_id))
+	_update_habitation_button(_cosmo_shell_button, "コスモシェルを建設", Habitation.COSMO_SHELL_COST,
+		Habitation.can_build_cosmo_shell(body_id), show_shell_buttons,
+		func(): Habitation.build_cosmo_shell(body_id))
+
+	for facility_key in Habitation.FACILITIES:
+		var spec: Dictionary = Habitation.FACILITIES[facility_key]
+		var btn: LinkButton = _facility_buttons[facility_key]
+		_update_habitation_button(btn, spec.label, spec.cost, Habitation.can_build(body_id, facility_key), true,
+			func(): Habitation.build(body_id, facility_key))
+
+	_update_habitation_button(_migrate_button, "移民船を送る", Missions.MIGRATE_COST,
+		Habitation.can_migrate(body_id), true,
+		func(): Missions.start_migration(body))
+
+func _update_habitation_button(btn: LinkButton, label: String, cost: float, enabled: bool,
+		should_show: bool, action: Callable) -> void:
+	btn.visible = should_show
+	if not should_show:
+		return
+	btn.text = "%s（%d EU）" % [label, int(cost)]
+	btn.disabled = not enabled
+	for connection in btn.pressed.get_connections():
+		btn.pressed.disconnect(connection.callable)
+	btn.pressed.connect(action)
 
 func _clear_container(container: VBoxContainer) -> void:
 	for child in container.get_children():

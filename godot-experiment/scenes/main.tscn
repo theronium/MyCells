@@ -234,6 +234,11 @@ layout_mode = 2
 theme_override_constants/separation = 2
 visible = false
 
+[node name="HabitationSection" type="VBoxContainer" parent="DetailPanel/Margin/ScrollContainer/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 2
+visible = false
+
 [node name="Action" type="LinkButton" parent="DetailPanel/Margin/ScrollContainer/VBox"]
 layout_mode = 2
 visible = false
