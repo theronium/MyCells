@@ -173,7 +173,7 @@ anchor_left = 1.0
 anchor_top = 0.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -356.0
+offset_left = -876.0
 offset_top = 100.0
 offset_right = -16.0
 offset_bottom = -16.0
@@ -189,70 +189,139 @@ theme_override_constants/margin_top = 16
 theme_override_constants/margin_right = 16
 theme_override_constants/margin_bottom = 16
 
-[node name="ScrollContainer" type="ScrollContainer" parent="DetailPanel/Margin"]
+[node name="RootVBox" type="VBoxContainer" parent="DetailPanel/Margin"]
 layout_mode = 2
-horizontal_scroll_mode = 0
-
-[node name="VBox" type="VBoxContainer" parent="DetailPanel/Margin/ScrollContainer"]
-layout_mode = 2
-size_flags_horizontal = 3
 theme_override_constants/separation = 10
 
-[node name="Header" type="HBoxContainer" parent="DetailPanel/Margin/ScrollContainer/VBox"]
+[node name="Header" type="HBoxContainer" parent="DetailPanel/Margin/RootVBox"]
 layout_mode = 2
 
-[node name="Title" type="Label" parent="DetailPanel/Margin/ScrollContainer/VBox/Header"]
+[node name="Title" type="Label" parent="DetailPanel/Margin/RootVBox/Header"]
 layout_mode = 2
 size_flags_horizontal = 3
 text = "天体を選択してください"
 theme_override_font_sizes/font_size = 18
 
-[node name="CloseButton" type="Button" parent="DetailPanel/Margin/ScrollContainer/VBox/Header"]
+[node name="CloseButton" type="Button" parent="DetailPanel/Margin/RootVBox/Header"]
 layout_mode = 2
 text = "✕"
 
-[node name="Status" type="Label" parent="DetailPanel/Margin/ScrollContainer/VBox"]
+[node name="Columns" type="HBoxContainer" parent="DetailPanel/Margin/RootVBox"]
 layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 16
 
-[node name="EU" type="Label" parent="DetailPanel/Margin/ScrollContainer/VBox"]
+[node name="LeftScroll" type="ScrollContainer" parent="DetailPanel/Margin/RootVBox/Columns"]
 layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
 
-[node name="Resources" type="Label" parent="DetailPanel/Margin/ScrollContainer/VBox"]
+[node name="LeftColumn" type="VBoxContainer" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll"]
 layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
 
-[node name="Info" type="Label" parent="DetailPanel/Margin/ScrollContainer/VBox"]
-layout_mode = 2
-autowrap_mode = 3
-
-[node name="EnvSection" type="VBoxContainer" parent="DetailPanel/Margin/ScrollContainer/VBox"]
-layout_mode = 2
-theme_override_constants/separation = 2
-visible = false
-
-[node name="TerraformSection" type="VBoxContainer" parent="DetailPanel/Margin/ScrollContainer/VBox"]
-layout_mode = 2
-theme_override_constants/separation = 2
-visible = false
-
-[node name="HabitationSection" type="VBoxContainer" parent="DetailPanel/Margin/ScrollContainer/VBox"]
-layout_mode = 2
-theme_override_constants/separation = 2
-visible = false
-
-[node name="Action" type="LinkButton" parent="DetailPanel/Margin/ScrollContainer/VBox"]
+[node name="SwarmBackLink" type="LinkButton" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
 layout_mode = 2
 visible = false
 underline_mode = 1
 
-[node name="DiscoveredList" type="VBoxContainer" parent="DetailPanel/Margin/ScrollContainer/VBox"]
+[node name="Status" type="Label" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
+layout_mode = 2
+
+[node name="EU" type="Label" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
+layout_mode = 2
+
+[node name="Resources" type="Label" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
+layout_mode = 2
+
+[node name="Info" type="Label" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
+layout_mode = 2
+autowrap_mode = 3
+
+[node name="EnvSection" type="VBoxContainer" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
+layout_mode = 2
+theme_override_constants/separation = 2
+visible = false
+
+[node name="TerraformSection" type="VBoxContainer" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
+layout_mode = 2
+theme_override_constants/separation = 2
+visible = false
+
+[node name="HabitationSection" type="VBoxContainer" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
+layout_mode = 2
+theme_override_constants/separation = 2
+visible = false
+
+[node name="AreaSection" type="VBoxContainer" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
 layout_mode = 2
 theme_override_constants/separation = 6
 visible = false
 
-[node name="MoonsList" type="VBoxContainer" parent="DetailPanel/Margin/ScrollContainer/VBox"]
+[node name="Action" type="LinkButton" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
+layout_mode = 2
+visible = false
+underline_mode = 1
+
+[node name="MoonsList" type="VBoxContainer" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
 layout_mode = 2
 theme_override_constants/separation = 6
 visible = false
+
+[node name="VSeparator" type="VSeparator" parent="DetailPanel/Margin/RootVBox/Columns"]
+layout_mode = 2
+
+[node name="RightScroll" type="ScrollContainer" parent="DetailPanel/Margin/RootVBox/Columns"]
+custom_minimum_size = Vector2(320, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+visible = false
+
+[node name="DiscoveredList" type="VBoxContainer" parent="DetailPanel/Margin/RootVBox/Columns/RightScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
+visible = false
+
+[node name="AreaPopup" type="PopupPanel" parent="DetailPanel"]
+theme_override_styles/panel = SubResource("StyleBoxFlat_detail_panel")
+
+[node name="Margin" type="MarginContainer" parent="DetailPanel/AreaPopup"]
+layout_mode = 2
+theme_override_constants/margin_left = 16
+theme_override_constants/margin_top = 16
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_bottom = 16
+
+[node name="VBox" type="VBoxContainer" parent="DetailPanel/AreaPopup/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 8
+custom_minimum_size = Vector2(320, 0)
+
+[node name="Header" type="HBoxContainer" parent="DetailPanel/AreaPopup/Margin/VBox"]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="DetailPanel/AreaPopup/Margin/VBox/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "..."
+theme_override_font_sizes/font_size = 16
+
+[node name="CloseButton" type="Button" parent="DetailPanel/AreaPopup/Margin/VBox/Header"]
+layout_mode = 2
+text = "✕"
+
+[node name="Status" type="Label" parent="DetailPanel/AreaPopup/Margin/VBox"]
+layout_mode = 2
+autowrap_mode = 3
+
+[node name="ActionSlot" type="VBoxContainer" parent="DetailPanel/AreaPopup/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
 
 [node name="Overlay" type="PanelContainer" parent="."]
 visible = false

@@ -39,12 +39,35 @@ const FACILITIES := {
 		"label": "通信中継施設", "requires_tech": "migrant_ship",
 		"cost": 3000.0, "upkeep": 15.0,
 	},
+	## missions.gd「造船所（近い方から出発）」：この天体を経由地として、目的地に
+	## 最も近い出発点をEarthと自動比較する（詳細はMissions.calc_travel_days参照）。
+	## 自身の月次収支への効果は持たない（航行距離の短縮という別種の価値のため）。
+	"shipyard": {
+		"label": "造船所", "requires_tech": "migrant_ship",
+		"cost": 3500.0, "upkeep": 15.0,
+	},
+	## 議会：人間居住地に社会・政治制度が無いのは不自然という判断から追加。安定化施設
+	## （物理的な緩和策）とは別枠の「統治の正統性」による政情値の直接的な引き上げとして、
+	## stabilizerより明確に高い効果を持たせる。
+	"parliament": {
+		"label": "議会", "requires_tech": "migrant_ship",
+		"cost": 6000.0, "upkeep": 25.0, "stability_per_month": 10.0,
+	},
 }
 
 const GEODESIC_COST := 4000.0
 const GEODESIC_UPKEEP := 20.0
-const COSMO_SHELL_COST := 60000.0
 const COSMO_SHELL_UPKEEP := 200.0
+
+## コスモシェルは天体全体を一括で被覆するため、GEODESIC_COSTのエリア単価を基準に
+## area_countへスケールさせる（一括投資扱いでジオデシックを1つずつ建てるより15%割安）。
+## 旧仮値の60000 EUは地球圏サイズ（area_count=16相当）でおおむね揃うよう係数を選んだ
+## （4000×16×0.85=54400）。小天体ほど安く、大天体ほど高くなる。
+const COSMO_SHELL_DISCOUNT := 0.85
+
+func cosmo_shell_cost(body_id: String) -> float:
+	var area_count: int = Bodies.area_count(Bodies.find_body(body_id))
+	return GEODESIC_COST * float(area_count) * COSMO_SHELL_DISCOUNT
 
 ## body_id -> {cosmo_shell: bool, areas: Array, population: float, stability: float}。
 ## areasの各要素は{structure: ""|"geodesic", facility: ""|FACILITIES.keys()}の2層構造――
@@ -90,6 +113,31 @@ func area_has_terasphere(body_id: String, area_index: int) -> bool:
 		return false
 	return zone.areas[area_index].structure == "geodesic"
 
+## 天体のどこかにテラスフィア環境があるか（コスモシェル／天体の自然環境／いずれかの
+## エリアの自前ドーム）。area_has_terasphere()は「そのエリア単体」の判定だが、移民船の
+## 着陸可否（can_migrate）のような天体全体の判定にはこちらを使う。
+func has_terasphere_coverage(body_id: String) -> bool:
+	var zone: Dictionary = get_zone(body_id)
+	if zone.cosmo_shell:
+		return true
+	if Bodies.is_natural_terasphere(Bodies.find_body(body_id)):
+		return true
+	for a in zone.areas:
+		if a.structure == "geodesic":
+			return true
+	return false
+
+## missions.gd「造船所（近い方から出発）」用：造船所を持つ天体の軌道月数を集める。
+func shipyard_orbit_months_list() -> Array:
+	var result: Array = []
+	for body_id in zones.keys():
+		var zone: Dictionary = zones[body_id]
+		for a in zone.areas:
+			if a.facility == "shipyard":
+				result.append(Bodies.get_orbit_months(Bodies.find_body(body_id)))
+				break
+	return result
+
 ## 管理区域として成立しているか（コスモシェルか、いずれかのエリアに構造物／施設があるか）。
 ## habitation.md「管理区域」の効果（工場建設・基地化解禁、産出効率上昇等）の判定に使う。
 func has_managed_zone(body_id: String) -> bool:
@@ -103,47 +151,36 @@ func has_managed_zone(body_id: String) -> bool:
 			return true
 	return false
 
-## ジオデシックドーム用：構造物スロットが空いているエリアを1つ選ぶ。
-func _first_area_without_structure(zone: Dictionary) -> int:
-	for i in range(zone.areas.size()):
-		if zone.areas[i].structure == "":
-			return i
-	return -1
-
-## 通常施設用：施設スロットが空き、かつテラスフィア相当のエリアを1つ選ぶ。
-func _first_terasphere_area_without_facility(body_id: String, zone: Dictionary) -> int:
-	for i in range(zone.areas.size()):
-		if zone.areas[i].facility == "" and area_has_terasphere(body_id, i):
-			return i
-	return -1
-
-func can_build_geodesic(body_id: String) -> bool:
+## ジオデシックドームはエリア単位（design/habitation.md「施設（エリア＝建物スロット）」）。
+## すでにテラスフィア相当（自前ドーム／天体の自然環境／コスモシェル）のエリアは
+## 二重投資の意味が無いため建設不可とする。
+func can_build_geodesic_at(body_id: String, area_index: int) -> bool:
 	if not Bodies.find_body(body_id).get("explored", false):
 		return false
 	if Research.level_of("geodesic_dome") <= 0:
 		return false
 	var zone: Dictionary = get_zone(body_id)
-	if _first_area_without_structure(zone) == -1:
+	if area_index < 0 or area_index >= zone.areas.size():
+		return false
+	if area_has_terasphere(body_id, area_index):
 		return false
 	return Economy.total_eu >= GEODESIC_COST
 
-func build_geodesic(body_id: String) -> bool:
-	if not can_build_geodesic(body_id):
+func build_geodesic_at(body_id: String, area_index: int) -> bool:
+	if not can_build_geodesic_at(body_id, area_index):
 		return false
 	if not Economy.spend(GEODESIC_COST):
 		return false
 	var zone: Dictionary = get_zone(body_id)
-	var area_index: int = _first_area_without_structure(zone)
 	zone.areas[area_index].structure = "geodesic"
 	zone_changed.emit(body_id)
 	return true
 
 ## 通常施設（居住区・農場・発電所・浄化施設・安定化施設・通信中継施設）。テラスフィア
 ## 相当のエリア（ジオデシックドーム被覆／天体の自然環境／コスモシェル）が前提
-## （habitation.md「施設（エリア＝建物スロット）」）。空きエリアは自動で1つ選ぶ
-## （pressure.mdの「配線・接続の概念は持たせず」方針に沿い、プレイヤーに個別のエリア
-## 座標指定はさせない）。
-func can_build(body_id: String, facility_key: String) -> bool:
+## （habitation.md「施設（エリア＝建物スロット）」）。どのエリアに置くかはプレイヤーが
+## 明示的に選ぶ（detail_panel.gdのエリアグリッド・ポップアップ参照）。
+func can_build_at(body_id: String, area_index: int, facility_key: String) -> bool:
 	if not FACILITIES.has(facility_key):
 		return false
 	if not Bodies.find_body(body_id).get("explored", false):
@@ -153,18 +190,21 @@ func can_build(body_id: String, facility_key: String) -> bool:
 	if req_tech != "" and Research.level_of(req_tech) <= 0:
 		return false
 	var zone: Dictionary = get_zone(body_id)
-	if _first_terasphere_area_without_facility(body_id, zone) == -1:
+	if area_index < 0 or area_index >= zone.areas.size():
+		return false
+	if zone.areas[area_index].facility != "":
+		return false
+	if not area_has_terasphere(body_id, area_index):
 		return false
 	return Economy.total_eu >= float(spec.cost)
 
-func build(body_id: String, facility_key: String) -> bool:
-	if not can_build(body_id, facility_key):
+func build_at(body_id: String, area_index: int, facility_key: String) -> bool:
+	if not can_build_at(body_id, area_index, facility_key):
 		return false
 	var spec: Dictionary = FACILITIES[facility_key]
 	if not Economy.spend(float(spec.cost)):
 		return false
 	var zone: Dictionary = get_zone(body_id)
-	var area_index: int = _first_terasphere_area_without_facility(body_id, zone)
 	zone.areas[area_index].facility = facility_key
 	zone_changed.emit(body_id)
 	return true
@@ -180,12 +220,12 @@ func can_build_cosmo_shell(body_id: String) -> bool:
 	var zone: Dictionary = get_zone(body_id)
 	if zone.cosmo_shell:
 		return false
-	return Economy.total_eu >= COSMO_SHELL_COST
+	return Economy.total_eu >= cosmo_shell_cost(body_id)
 
 func build_cosmo_shell(body_id: String) -> bool:
 	if not can_build_cosmo_shell(body_id):
 		return false
-	if not Economy.spend(COSMO_SHELL_COST):
+	if not Economy.spend(cosmo_shell_cost(body_id)):
 		return false
 	var zone: Dictionary = get_zone(body_id)
 	zone.cosmo_shell = true
@@ -201,8 +241,13 @@ func population_capacity(body_id: String) -> float:
 	return habitats * HABITAT_POPULATION_CAPACITY
 
 ## research.md「移民実施（ミッションフロー）」：居住区が無ければそもそも移民先として選べない。
+## テラスフィア環境が無い天体には送れない（habitat自体がテラスフィアのエリアにしか
+## 建てられないため通常は既に満たされるが、天然テラスフィアが汚染悪化等で後から失われた
+## 場合に、既存の居住区の空き容量だけを根拠に移民を続けさせないための明示チェック）。
 func can_migrate(body_id: String) -> bool:
 	if Research.level_of("migrant_ship") <= 0:
+		return false
+	if not has_terasphere_coverage(body_id):
 		return false
 	return population_capacity(body_id) > get_zone(body_id).population
 
@@ -225,6 +270,7 @@ func monthly_tick() -> void:
 		var purifier_count := 0
 		var farm_count := 0
 		var stabilizer_count := 0
+		var parliament_count := 0
 		var has_structure: bool = zone.cosmo_shell
 		for a in zone.areas:
 			if a.structure == "geodesic":
@@ -235,6 +281,7 @@ func monthly_tick() -> void:
 				"purifier": purifier_count += 1
 				"farm": farm_count += 1
 				"stabilizer": stabilizer_count += 1
+				"parliament": parliament_count += 1
 
 		var pollution: float = float(body.get("pollution", 0.0))
 		pollution += float(habitat_count + power_plant_count) * 1.0
@@ -252,5 +299,15 @@ func monthly_tick() -> void:
 		if power_plant_count == 0:
 			stability -= 2.0
 		stability -= 0.05 * float(body.get("pollution", 0.0))
+		## ドーム・コスモシェルで密閉された区域は外界の環境変化から隔離される（汚染濃度と
+		## 同じ扱い、上記has_structure参照）。天体の自然環境にそのまま依存している場合のみ、
+		## 5軸の危険度（テラスフィア閾値からの超過分）を政情不安として反映する。
+		if not has_structure:
+			var axes: Dictionary = body.get("axes", {})
+			var severity := 0.0
+			for axis in ["temp", "pressure", "radiation", "acid"]:
+				severity = max(severity, float(axes.get(axis, 0.0)) - Bodies.TERASPHERE_AXIS_THRESHOLD)
+			stability -= 0.1 * severity
 		stability += float(stabilizer_count) * 4.0
+		stability += float(parliament_count) * 10.0
 		zone.stability = clamp(stability, 0.0, 100.0)

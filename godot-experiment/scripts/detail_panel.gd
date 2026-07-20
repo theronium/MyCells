@@ -9,22 +9,33 @@ signal request_survey(body: Dictionary)
 signal request_dispatch(body: Dictionary)
 signal request_moon_view(planet_id: String)
 
-@onready var title_label: Label = $Margin/ScrollContainer/VBox/Header/Title
-@onready var close_button: Button = $Margin/ScrollContainer/VBox/Header/CloseButton
-@onready var status_label: Label = $Margin/ScrollContainer/VBox/Status
-@onready var eu_label: Label = $Margin/ScrollContainer/VBox/EU
-@onready var resources_label: Label = $Margin/ScrollContainer/VBox/Resources
-@onready var info_label: Label = $Margin/ScrollContainer/VBox/Info
-@onready var env_section: VBoxContainer = $Margin/ScrollContainer/VBox/EnvSection
-@onready var terraform_section: VBoxContainer = $Margin/ScrollContainer/VBox/TerraformSection
-@onready var habitation_section: VBoxContainer = $Margin/ScrollContainer/VBox/HabitationSection
-@onready var action_button: LinkButton = $Margin/ScrollContainer/VBox/Action
-@onready var discovered_list: VBoxContainer = $Margin/ScrollContainer/VBox/DiscoveredList
-@onready var moons_list: VBoxContainer = $Margin/ScrollContainer/VBox/MoonsList
+@onready var title_label: Label = $Margin/RootVBox/Header/Title
+@onready var close_button: Button = $Margin/RootVBox/Header/CloseButton
+@onready var swarm_back_link: LinkButton = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/SwarmBackLink
+@onready var status_label: Label = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/Status
+@onready var eu_label: Label = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/EU
+@onready var resources_label: Label = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/Resources
+@onready var info_label: Label = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/Info
+@onready var env_section: VBoxContainer = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/EnvSection
+@onready var terraform_section: VBoxContainer = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/TerraformSection
+@onready var habitation_section: VBoxContainer = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/HabitationSection
+@onready var area_section: VBoxContainer = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/AreaSection
+@onready var action_button: LinkButton = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/Action
+@onready var moons_list: VBoxContainer = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/MoonsList
+@onready var right_scroll: ScrollContainer = $Margin/RootVBox/Columns/RightScroll
+@onready var discovered_list: VBoxContainer = $Margin/RootVBox/Columns/RightScroll/DiscoveredList
+@onready var area_popup: PopupPanel = $AreaPopup
+@onready var area_popup_title: Label = $AreaPopup/Margin/VBox/Header/Title
+@onready var area_popup_close: Button = $AreaPopup/Margin/VBox/Header/CloseButton
+@onready var area_popup_status: Label = $AreaPopup/Margin/VBox/Status
+@onready var area_popup_action_slot: VBoxContainer = $AreaPopup/Margin/VBox/ActionSlot
 
 func _ready() -> void:
 	UiStyle.style_link(action_button)
 	close_button.pressed.connect(func(): visible = false)
+	area_popup.wrap_controls = true
+	area_popup_close.pressed.connect(area_popup.hide)
+	UiStyle.style_link(swarm_back_link)
 
 const STATUS_TEXT := {
 	"healthy": "定常稼働",
@@ -53,9 +64,34 @@ func show_body(body: Dictionary) -> void:
 	_update_env_section(body)
 	_update_terraform_section(body)
 	_update_habitation_section(body)
+	_update_area_section(body)
 	_update_action_button(body)
-	_render_list(body.get("discovered", []) if Bodies.is_swarm(body.id) else [], "発見済み天体（%d件）")
+	_update_swarm_back_link(body)
+	_render_list(_discovered_items_for(body), "発見済み天体（%d件）")
 	_update_moon_view_button(body)
+
+## 群自身を見ていても、群の発見済み天体（一覧の1件）を見ていても、常に同じ一覧を
+## 表示する。一覧の「見る」から個別天体に切り替えても一覧自体を手放さないための鍵。
+func _discovered_items_for(body: Dictionary) -> Array:
+	if Bodies.is_swarm(body.id):
+		return body.get("discovered", [])
+	var host_id: String = body.get("host_id", "")
+	if host_id != "" and Bodies.is_swarm(host_id):
+		return Bodies.find_body(host_id).get("discovered", [])
+	return []
+
+## 発見済み天体（群の子）を見ている間だけ、元の群自身に戻れるリンクを出す。
+func _update_swarm_back_link(body: Dictionary) -> void:
+	var host_id: String = body.get("host_id", "")
+	if Bodies.is_swarm(body.id) or host_id == "" or not Bodies.is_swarm(host_id):
+		swarm_back_link.visible = false
+		return
+	var swarm: Dictionary = Bodies.find_body(host_id)
+	swarm_back_link.visible = true
+	swarm_back_link.text = "← %sに戻る" % swarm.name
+	for connection in swarm_back_link.pressed.get_connections():
+		swarm_back_link.pressed.disconnect(connection.callable)
+	swarm_back_link.pressed.connect(func(): show_body(swarm))
 
 func _active_mission_for(id: String):
 	return Missions.find_active(id)
@@ -94,8 +130,8 @@ func _update_action_button(body: Dictionary) -> void:
 
 	action_button.disabled = false
 	if Bodies.is_swarm(body.id):
-		action_button.text = "調査船を送る・新規発見（%d EU・%d日）" % [
-			int(Missions.SURVEY_COST), Missions.calc_travel_days(Bodies.get_orbit_months(body))
+		action_button.text = "発｜調査船を送る・新規発見（%d EU・%d日）" % [
+			int(Missions.SURVEY_COST), Missions.calc_travel_days(body)
 		]
 		action_button.visible = true
 		_bind_action(request_survey)
@@ -106,20 +142,20 @@ func _update_action_button(body: Dictionary) -> void:
 	# _update_moon_view_button()が別途出す）。
 	if not body.get("explored", true):
 		action_button.text = "調査船を送る（%d EU・%d日）" % [
-			int(Missions.SURVEY_COST), Missions.calc_travel_days(Bodies.get_orbit_months(body))
+			int(Missions.SURVEY_COST), Missions.calc_travel_days(body)
 		]
 		action_button.visible = true
 		_bind_action(request_survey)
 	elif not Bodies.COLONIZED_STATUSES.has(body.status):
 		action_button.text = "菌を送る（1株あたり%d EU・%d日）" % [
-			int(Missions.DISPATCH_COST), Missions.calc_travel_days(Bodies.get_orbit_months(body))
+			int(Missions.DISPATCH_COST), Missions.calc_travel_days(body)
 		]
 		action_button.visible = true
 		_bind_action(request_dispatch)
 	else:
 		# 定着済みでも、別株の追加や既存株の増強のために引き続き派遣できる
 		action_button.text = "増援を送る（1株あたり%d EU・%d日）" % [
-			int(Missions.DISPATCH_COST), Missions.calc_travel_days(Bodies.get_orbit_months(body))
+			int(Missions.DISPATCH_COST), Missions.calc_travel_days(body)
 		]
 		action_button.visible = true
 		_bind_action(request_dispatch)
@@ -148,12 +184,20 @@ func _update_env_section(body: Dictionary) -> void:
 	env_section.add_child(header)
 
 	var axes: Dictionary = body.axes
+	var axis_grid := GridContainer.new()
+	axis_grid.columns = 2
+	axis_grid.add_theme_constant_override("h_separation", 14)
+	axis_grid.add_theme_constant_override("v_separation", 2)
+	var has_axis_row := false
 	for axis in AXIS_ORDER:
 		if not axes.has(axis):
 			continue
+		has_axis_row = true
 		var label := Label.new()
 		label.text = Bodies.axis_label(axis, int(axes[axis]), body.get("atmosphere_type", ""), body.get("thermal_leaning", ""))
-		env_section.add_child(label)
+		axis_grid.add_child(label)
+	if has_axis_row:
+		env_section.add_child(axis_grid)
 
 	# 複数株が同居しうるため、天体単位の単一適合率ではなく株ごとの内訳をテーブルで表示する
 	# （文章の繰り返しをやめて列を揃えることで、パネル幅を圧迫しないようにする）
@@ -230,9 +274,6 @@ var _habitation_area_label: Label = null
 var _habitation_population_label: Label = null
 var _habitation_stability_label: Label = null
 var _habitation_pollution_label: Label = null
-var _geodesic_button: LinkButton = null
-var _cosmo_shell_button: LinkButton = null
-var _facility_buttons: Dictionary = {}  # facility_key -> LinkButton
 var _migrate_button: LinkButton = null
 
 func _update_habitation_section(body: Dictionary) -> void:
@@ -247,25 +288,23 @@ func _update_habitation_section(body: Dictionary) -> void:
 		header.add_theme_font_size_override("font_size", 13)
 		habitation_section.add_child(header)
 
-		_habitation_status_label = Label.new()
-		habitation_section.add_child(_habitation_status_label)
-		_habitation_area_label = Label.new()
-		habitation_section.add_child(_habitation_area_label)
-		_habitation_population_label = Label.new()
-		habitation_section.add_child(_habitation_population_label)
-		_habitation_stability_label = Label.new()
-		habitation_section.add_child(_habitation_stability_label)
-		_habitation_pollution_label = Label.new()
-		habitation_section.add_child(_habitation_pollution_label)
+		var status_grid := GridContainer.new()
+		status_grid.columns = 2
+		status_grid.add_theme_constant_override("h_separation", 14)
+		status_grid.add_theme_constant_override("v_separation", 2)
+		habitation_section.add_child(status_grid)
 
-		_geodesic_button = UiStyle.make_link("")
-		habitation_section.add_child(_geodesic_button)
-		_cosmo_shell_button = UiStyle.make_link("")
-		habitation_section.add_child(_cosmo_shell_button)
-		for facility_key in Habitation.FACILITIES:
-			var btn := UiStyle.make_link("")
-			habitation_section.add_child(btn)
-			_facility_buttons[facility_key] = btn
+		_habitation_status_label = Label.new()
+		status_grid.add_child(_habitation_status_label)
+		_habitation_area_label = Label.new()
+		status_grid.add_child(_habitation_area_label)
+		_habitation_population_label = Label.new()
+		status_grid.add_child(_habitation_population_label)
+		_habitation_stability_label = Label.new()
+		status_grid.add_child(_habitation_stability_label)
+		_habitation_pollution_label = Label.new()
+		status_grid.add_child(_habitation_pollution_label)
+
 		_migrate_button = UiStyle.make_link("")
 		habitation_section.add_child(_migrate_button)
 
@@ -297,35 +336,154 @@ func _update_habitation_section(body: Dictionary) -> void:
 	_habitation_stability_label.text = "政情値：%d" % roundi(zone.stability)
 	_habitation_pollution_label.text = "汚染濃度：%d" % roundi(body.get("pollution", 0.0))
 
-	## コスモシェルが既にあればジオデシック・コスモシェルどちらも今更建てる意味が無いため隠す。
-	var show_shell_buttons: bool = not zone.cosmo_shell
-	_update_habitation_button(_geodesic_button, "ジオデシックドームを建設", Habitation.GEODESIC_COST,
-		Habitation.can_build_geodesic(body_id), show_shell_buttons,
-		func(): Habitation.build_geodesic(body_id))
-	_update_habitation_button(_cosmo_shell_button, "コスモシェルを建設", Habitation.COSMO_SHELL_COST,
-		Habitation.can_build_cosmo_shell(body_id), show_shell_buttons,
-		func(): Habitation.build_cosmo_shell(body_id))
+	_migrate_button.text = "移民船を送る（%d EU）" % int(Missions.MIGRATE_COST)
+	_migrate_button.disabled = not Habitation.can_migrate(body_id)
+	for connection in _migrate_button.pressed.get_connections():
+		_migrate_button.pressed.disconnect(connection.callable)
+	_migrate_button.pressed.connect(func(): Missions.start_migration(body))
 
-	for facility_key in Habitation.FACILITIES:
-		var spec: Dictionary = Habitation.FACILITIES[facility_key]
-		var btn: LinkButton = _facility_buttons[facility_key]
-		_update_habitation_button(btn, spec.label, spec.cost, Habitation.can_build(body_id, facility_key), true,
-			func(): Habitation.build(body_id, facility_key))
+## design/habitation.md「エリア数の算出」。1天体あたり最大20エリア（AREA_COUNT_MAX）を
+## 横4列・縦可変のグリッドで表示する。各マスは現在の状態（テラスフィア＋施設稼働／
+## テラスフィアのみ／無）を枠色で示し、稼働中の施設があれば短縮した2文字を表示する。
+## クリックすると建設用のポップアップを開く（_open_area_popup）。
+const AREA_GRID_COLUMNS := 4
+const FACILITY_SHORT_LABEL := {
+	"habitat": "居住", "farm": "農場", "power_plant": "発電",
+	"purifier": "浄化", "stabilizer": "安定", "comm_relay": "通信",
+	"shipyard": "造船", "parliament": "議会",
+}
+const AREA_CELL_COLOR := {
+	"active": Color(0.290, 0.671, 0.620),      # テラスフィア＋施設稼働
+	"terasphere": Color(0.890, 0.635, 0.302),  # テラスフィアのみ
+	"none": Color(0.361, 0.349, 0.471),        # 無
+}
 
-	_update_habitation_button(_migrate_button, "移民船を送る", Missions.MIGRATE_COST,
-		Habitation.can_migrate(body_id), true,
-		func(): Missions.start_migration(body))
+var _area_grid: GridContainer = null
+var _area_cosmo_shell_button: LinkButton = null
+var _area_cell_buttons: Array = []  # index -> Button
 
-func _update_habitation_button(btn: LinkButton, label: String, cost: float, enabled: bool,
-		should_show: bool, action: Callable) -> void:
-	btn.visible = should_show
-	if not should_show:
+func _update_area_section(body: Dictionary) -> void:
+	if not body.get("explored", false) or not body.has("radius_km"):
+		area_section.visible = false
 		return
-	btn.text = "%s（%d EU）" % [label, int(cost)]
-	btn.disabled = not enabled
-	for connection in btn.pressed.get_connections():
-		btn.pressed.disconnect(connection.callable)
-	btn.pressed.connect(action)
+	area_section.visible = true
+
+	if _area_grid == null:
+		var header := Label.new()
+		header.text = "エリア"
+		header.add_theme_font_size_override("font_size", 13)
+		area_section.add_child(header)
+
+		_area_cosmo_shell_button = UiStyle.make_link("")
+		area_section.add_child(_area_cosmo_shell_button)
+
+		_area_grid = GridContainer.new()
+		_area_grid.columns = AREA_GRID_COLUMNS
+		_area_grid.add_theme_constant_override("h_separation", 6)
+		_area_grid.add_theme_constant_override("v_separation", 6)
+		area_section.add_child(_area_grid)
+
+	var body_id: String = body.id
+	var zone: Dictionary = Habitation.get_zone(body_id)
+
+	_area_cosmo_shell_button.visible = not zone.cosmo_shell
+	if not zone.cosmo_shell:
+		_area_cosmo_shell_button.text = "コスモシェルを建設（%d EU）" % int(Habitation.cosmo_shell_cost(body_id))
+		_area_cosmo_shell_button.disabled = not Habitation.can_build_cosmo_shell(body_id)
+		for connection in _area_cosmo_shell_button.pressed.get_connections():
+			_area_cosmo_shell_button.pressed.disconnect(connection.callable)
+		_area_cosmo_shell_button.pressed.connect(func():
+			Habitation.build_cosmo_shell(body_id)
+			refresh()
+		)
+
+	while _area_cell_buttons.size() < zone.areas.size():
+		var cell := Button.new()
+		cell.custom_minimum_size = Vector2(56, 40)
+		_area_grid.add_child(cell)
+		_area_cell_buttons.append(cell)
+
+	for i in range(zone.areas.size()):
+		_style_area_cell(_area_cell_buttons[i], body_id, i)
+
+## ボタンは初回しか生成しない（クラスタ上部の注記参照）ため、天体を切り替えても
+## 同じセルが再利用される。押下時の呼び出し先を毎回「今表示中のbody_id」に
+## 付け替えないと、前に見ていた天体のエリアを操作してしまう。
+func _bind_area_cell(cell: Button, body_id: String, area_index: int) -> void:
+	for connection in cell.pressed.get_connections():
+		cell.pressed.disconnect(connection.callable)
+	cell.pressed.connect(func(): _open_area_popup(body_id, area_index))
+
+func _area_state(body_id: String, area_index: int) -> String:
+	var zone: Dictionary = Habitation.get_zone(body_id)
+	var area: Dictionary = zone.areas[area_index]
+	if area.facility != "":
+		return "active"
+	if Habitation.area_has_terasphere(body_id, area_index):
+		return "terasphere"
+	return "none"
+
+func _style_area_cell(cell: Button, body_id: String, area_index: int) -> void:
+	_bind_area_cell(cell, body_id, area_index)
+	var zone: Dictionary = Habitation.get_zone(body_id)
+	var area: Dictionary = zone.areas[area_index]
+	var state: String = _area_state(body_id, area_index)
+	cell.text = FACILITY_SHORT_LABEL.get(area.facility, "")
+
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.051, 0.055, 0.122, 0.6)
+	box.border_color = AREA_CELL_COLOR[state]
+	box.set_border_width_all(2)
+	box.set_corner_radius_all(4)
+	cell.add_theme_stylebox_override("normal", box)
+	cell.add_theme_stylebox_override("hover", box)
+	cell.add_theme_stylebox_override("pressed", box)
+	cell.add_theme_stylebox_override("focus", box)
+
+## マスをクリックした時に開く建設ポップアップ（技術ツリー詳細ポップアップ：
+## overlay_panel.gdのTechDetailPopupと同じ構成・作法を流用）。「既にテラスフィア環境なら
+## ジオデシックドームは選択できない」「施設は空きスロットのみ選べる」をここで表現する。
+func _open_area_popup(body_id: String, area_index: int) -> void:
+	var zone: Dictionary = Habitation.get_zone(body_id)
+	var area: Dictionary = zone.areas[area_index]
+	var state: String = _area_state(body_id, area_index)
+
+	area_popup_title.text = "エリア%d" % (area_index + 1)
+	match state:
+		"active":
+			area_popup_status.text = "テラスフィア環境／施設：%s" % Habitation.FACILITIES[area.facility].label
+		"terasphere":
+			area_popup_status.text = "テラスフィア環境／施設：なし"
+		_:
+			area_popup_status.text = "テラスフィアではない環境"
+
+	for child in area_popup_action_slot.get_children():
+		area_popup_action_slot.remove_child(child)
+		child.queue_free()
+
+	if not Habitation.area_has_terasphere(body_id, area_index):
+		var geo_btn := UiStyle.make_link("ジオデシックドームを建設（%d EU）" % int(Habitation.GEODESIC_COST))
+		geo_btn.disabled = not Habitation.can_build_geodesic_at(body_id, area_index)
+		geo_btn.pressed.connect(func():
+			Habitation.build_geodesic_at(body_id, area_index)
+			refresh()
+			_open_area_popup(body_id, area_index)
+		)
+		area_popup_action_slot.add_child(geo_btn)
+	elif area.facility == "":
+		for facility_key in Habitation.FACILITIES:
+			var spec: Dictionary = Habitation.FACILITIES[facility_key]
+			var btn := UiStyle.make_link("%sを建設（%d EU）" % [spec.label, int(spec.cost)])
+			btn.disabled = not Habitation.can_build_at(body_id, area_index, facility_key)
+			btn.pressed.connect(func():
+				Habitation.build_at(body_id, area_index, facility_key)
+				refresh()
+				_open_area_popup(body_id, area_index)
+			)
+			area_popup_action_slot.add_child(btn)
+
+	area_popup.reset_size()
+	area_popup.popup_centered()
 
 func _clear_container(container: VBoxContainer) -> void:
 	for child in container.get_children():
@@ -363,6 +521,7 @@ var _discovered_rows: Dictionary = {}  # item_id -> {row, label, trailing, kind}
 
 func _render_list(items: Array, header_format: String) -> void:
 	discovered_list.visible = not items.is_empty()
+	right_scroll.visible = discovered_list.visible
 
 	if not items.is_empty():
 		if _discovered_header == null:
@@ -395,13 +554,21 @@ func _update_discovered_row(item: Dictionary) -> void:
 	if entry.is_empty():
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
+		var view_btn := UiStyle.make_link("見る")
+		row.add_child(view_btn)
 		var label := Label.new()
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(label)
 		discovered_list.add_child(row)
-		entry = {"row": row, "label": label, "trailing": null, "kind": ""}
+		entry = {"row": row, "view": view_btn, "label": label, "trailing": null, "kind": ""}
 		_discovered_rows[item.id] = entry
+
+	## 「見る」はミッションを起こさず、その天体自身の詳細（環境・管理区域・エリア等）に
+	## 切り替えるだけ（一覧は_discovered_items_for()により表示され続ける）。
+	for connection in entry.view.pressed.get_connections():
+		entry.view.pressed.disconnect(connection.callable)
+	entry.view.pressed.connect(func(): show_body(item))
 
 	var comp_text: String = Bodies.composition_text(item.get("composition", ""))
 	entry.label.text = "%s -- %s" % [item.name, comp_text] if comp_text != "" else item.name
@@ -422,15 +589,15 @@ func _make_discovered_trailing(item: Dictionary, kind: String) -> Control:
 		"moving":
 			return Label.new()
 		"reinforce":
-			var btn := UiStyle.make_link("増援を送る")
+			var btn := UiStyle.make_link("援｜増援を送る")
 			btn.pressed.connect(func(): request_dispatch.emit(item))
 			return btn
 		"survey":
-			var btn := UiStyle.make_link("調査船を送る")
+			var btn := UiStyle.make_link("探｜調査船を送る")
 			btn.pressed.connect(func(): request_survey.emit(item))
 			return btn
 		_:
-			var btn := UiStyle.make_link("菌を送る")
+			var btn := UiStyle.make_link("派｜菌を送る")
 			btn.pressed.connect(func(): request_dispatch.emit(item))
 			return btn
 
@@ -446,14 +613,16 @@ func refresh() -> void:
 	if not _current_body.is_empty():
 		show_body(_current_body)
 
-## 現在表示中の天体、またはその衛星/発見済み天体のいずれかが対象なら再描画が必要
+## 現在表示中の天体、またはその衛星/発見済み天体（今見ているのが群の子の場合は
+## 一覧に出ている「兄弟」天体も含む。_discovered_items_for()参照）のいずれかが
+## 対象なら再描画が必要。
 func is_relevant(id: String) -> bool:
 	if is_showing(id):
 		return true
 	for m in _current_body.get("moons", []):
 		if m.id == id:
 			return true
-	for d in _current_body.get("discovered", []):
+	for d in _discovered_items_for(_current_body):
 		if d.id == id:
 			return true
 	return false

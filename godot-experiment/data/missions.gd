@@ -37,8 +37,15 @@ func reset() -> void:
 	_next_uid = 0
 	missions_changed.emit()
 
-func calc_travel_days(target_orbit_months: float) -> int:
-	var diff: float = abs(target_orbit_months - EARTH_ORBIT_MONTHS)
+## habitation.md「造船所」：地球以外にも造船所を持つ天体があれば、目的地に最も近い
+## 出発点（軌道月数が近い方）から発艦する。造船所が無ければ常に地球起点（従来通り）。
+func calc_travel_days(target_body: Dictionary) -> int:
+	var target_months: float = Bodies.get_orbit_months(target_body)
+	var origin_months: float = EARTH_ORBIT_MONTHS
+	for months in Habitation.shipyard_orbit_months_list():
+		if abs(months - target_months) < abs(origin_months - target_months):
+			origin_months = months
+	var diff: float = abs(target_months - origin_months)
 	# 短距離ワープドライブ等（Research.travel_time_multiplier()）は軌道差分にのみ効く。
 	# BASE_DAYSは積み込み等の固定オーバーヘッドとして短縮対象に含めない。
 	return int(BASE_DAYS + diff * DAYS_PER_MONTH_DIFF * Research.travel_time_multiplier())
@@ -46,7 +53,7 @@ func calc_travel_days(target_orbit_months: float) -> int:
 func start_survey(body: Dictionary) -> bool:
 	if not Economy.spend(SURVEY_COST):
 		return false
-	var days := calc_travel_days(Bodies.get_orbit_months(body))
+	var days := calc_travel_days(body)
 	active.append({
 		"uid": _next_uid, "target_id": body.id, "target_name": body.name, "kind": "survey",
 		"species_keys": [], "species_labels": [], "days_left": days, "total_days": days,
@@ -62,7 +69,7 @@ func start_dispatch(body: Dictionary, species_keys: Array, species_labels: Array
 		return false
 	if not Economy.spend(DISPATCH_COST * species_keys.size()):
 		return false
-	var days := calc_travel_days(Bodies.get_orbit_months(body))
+	var days := calc_travel_days(body)
 	active.append({
 		"uid": _next_uid, "target_id": body.id, "target_name": body.name, "kind": "dispatch",
 		"species_keys": species_keys, "species_labels": species_labels,
@@ -78,7 +85,7 @@ func start_dispatch(body: Dictionary, species_keys: Array, species_labels: Array
 func start_migration(body: Dictionary) -> bool:
 	if not Economy.spend(MIGRATE_COST):
 		return false
-	var days := calc_travel_days(Bodies.get_orbit_months(body))
+	var days := calc_travel_days(body)
 	active.append({
 		"uid": _next_uid, "target_id": body.id, "target_name": body.name, "kind": "migrate",
 		"species_keys": [], "species_labels": [], "days_left": days, "total_days": days,
