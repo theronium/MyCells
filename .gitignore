@@ -2,6 +2,7 @@ node_modules/
 dist/
 *.log
 .env
+sandbox/
 
 # Godot
 godot-experiment/.godot/
