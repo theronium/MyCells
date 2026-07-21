@@ -162,6 +162,40 @@ func _update_action_button(body: Dictionary) -> void:
 
 const AXIS_ORDER := ["temp", "pressure", "gravity", "radiation", "acid"]
 
+## エリア施設グリッドはMaterial Symbols（Google、Apache 2.0、"Filled"スタイル）のアイコンを
+## 使用中（FACILITY_ICON参照）。game-icons.netの線画は太らせられず読みにくかったため
+## 差し替えた。経緯はicons/README.md参照。環境軸は「軸名：値（説明）」の文章の代わりに
+## 「軸名／数値／ゲージ」の枠付きカードを並べ、完全文はツールチップに回すことで
+## 圧縮表示する（_make_axis_card参照）。
+##
+## design/species.md系の「影響値」は0＝地球基準（穏やか）〜100＝極端という単一方向の
+## 深刻度スケール（hot/cold等の向きはthermal_leaning等で別途持つ）。「穏やか」「中性」の
+## ような言葉の程度表現より、HTMLのmeterタグに近い緑→黄→赤のグラデーションバー＋針で
+## 連続的な位置を見せた方が伝わる、という実機レビューでの提案を反映した
+## （_make_gauge参照）。
+const GAUGE_WIDTH := 40
+const GAUGE_HEIGHT := 6
+const GAUGE_BANDS := 16
+const GAUGE_GOOD := Color(0.243, 0.694, 0.372)  # 緑：地球基準に近い（影響値0側）
+const GAUGE_WARN := Color(0.890, 0.749, 0.302)  # 黄：中間
+const GAUGE_BAD := Color(0.831, 0.294, 0.271)   # 赤：極端（影響値100側）
+
+## 温度・気圧・重力は「高すぎる／低すぎる」の両方向に極端がありうる軸のため、中央＝地球基準
+## （緑）・両端＝極端（赤）の双方向ゲージにする（実機レビューでの提案を反映）。放射線・酸性は
+## 「多いほど悪化」の一方向のみ（値の下限に別の悪化要因が無い設計）のため対象外
+## （左＝緑・右＝赤のまま、_draw_gauge参照）。
+const AXIS_BIDIRECTIONAL := ["temp", "pressure", "gravity"]
+
+## 双方向ゲージの針をどちら側に振るか。1＝右（高い/暑い側）、-1＝左（低い/寒い側）。
+func _axis_gauge_direction(axis: String, atmosphere_type: String, thermal_leaning: String) -> int:
+	match axis:
+		"temp":
+			return 1 if thermal_leaning == "hot" else -1
+		"pressure":
+			return 1 if atmosphere_type in ["thick_toxic", "sulfuric"] else -1
+		_:  # gravity：bodies.gdの現行実装は低重力方向のみ（高重力は未定義、Bodies.axis_label参照）
+			return -1
+
 ## design/species.md「適合率が生産・増殖に与える影響」の表を、コロニーテーブルの列に収まる
 ## 短い表記にしたもの。
 func _production_tier_text(compat: float) -> String:
@@ -184,20 +218,16 @@ func _update_env_section(body: Dictionary) -> void:
 	env_section.add_child(header)
 
 	var axes: Dictionary = body.axes
-	var axis_grid := GridContainer.new()
-	axis_grid.columns = 2
-	axis_grid.add_theme_constant_override("h_separation", 14)
-	axis_grid.add_theme_constant_override("v_separation", 2)
+	var axis_row := HBoxContainer.new()
+	axis_row.add_theme_constant_override("separation", 6)
 	var has_axis_row := false
 	for axis in AXIS_ORDER:
 		if not axes.has(axis):
 			continue
 		has_axis_row = true
-		var label := Label.new()
-		label.text = Bodies.axis_label(axis, int(axes[axis]), body.get("atmosphere_type", ""), body.get("thermal_leaning", ""))
-		axis_grid.add_child(label)
+		axis_row.add_child(_make_axis_card(axis, int(axes[axis]), body.get("atmosphere_type", ""), body.get("thermal_leaning", "")))
 	if has_axis_row:
-		env_section.add_child(axis_grid)
+		env_section.add_child(axis_row)
 
 	# 複数株が同居しうるため、天体単位の単一適合率ではなく株ごとの内訳をテーブルで表示する
 	# （文章の繰り返しをやめて列を揃えることで、パネル幅を圧迫しないようにする）
@@ -208,6 +238,142 @@ func _update_env_section(body: Dictionary) -> void:
 		colony_header.add_theme_font_size_override("font_size", 13)
 		env_section.add_child(colony_header)
 		env_section.add_child(_build_colony_table(species_status))
+
+## Bodies.axis_label()の完全文（例：「温度：-12℃（低温寄り・やや過酷）」）を軸名部分
+## （「温度」）と短縮値部分（「-12℃」、「（説明）」は落とす）に分け、縦に「軸名／数値／
+## ゲージ」と積んだ枠付きカードを1軸ぶん組み立てる。完全文はツールチップに回す。
+## 軸名をBodies.axis_label()側の接頭辞からそのまま抜き出すことで、"rad"のような略記が
+## 実際の単位（ラジアン等）と紛らわしくなる問題を避けている（軸名の対訳表を別途持たない）。
+func _make_axis_card(axis: String, value: int, atmosphere_type: String, thermal_leaning: String) -> Control:
+	var full_text: String = Bodies.axis_label(axis, value, atmosphere_type, thermal_leaning)
+	var axis_name: String = full_text
+	var short_text: String = full_text
+	var colon_idx := full_text.find("：")
+	if colon_idx != -1:
+		axis_name = full_text.substr(0, colon_idx)
+		short_text = full_text.substr(colon_idx + 1)
+	var paren_idx := short_text.find("（")
+	if paren_idx != -1:
+		short_text = short_text.substr(0, paren_idx)
+
+	var card := PanelContainer.new()
+	card.tooltip_text = full_text
+	var card_box := StyleBoxFlat.new()
+	card_box.bg_color = Color(0.051, 0.055, 0.122, 0.4)
+	card_box.border_color = Color(0.361, 0.349, 0.471)  # AREA_CELL_COLOR.noneと同じ中立グレー
+	card_box.set_border_width_all(1)
+	card_box.set_corner_radius_all(4)
+	card_box.set_content_margin_all(5)
+	card.add_theme_stylebox_override("panel", card_box)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 2)
+	card.add_child(vbox)
+
+	var name_label := Label.new()
+	name_label.text = axis_name
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.add_theme_font_size_override("font_size", 11)
+	name_label.add_theme_color_override("font_color", Color(0.561, 0.545, 0.659))
+	vbox.add_child(name_label)
+
+	var value_label := Label.new()
+	value_label.text = short_text.strip_edges()
+	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(value_label)
+
+	var bidirectional: bool = axis in AXIS_BIDIRECTIONAL
+	var direction: int = _axis_gauge_direction(axis, atmosphere_type, thermal_leaning) if bidirectional else 1
+	vbox.add_child(_make_gauge(value, bidirectional, direction))
+
+	return card
+
+## 影響値0〜100を横向きのゲージバーに落とし込む。一方向軸（放射線・酸性）は左＝緑（影響値0）
+## →右＝赤（影響値100）の固定グラデーション。双方向軸（AXIS_BIDIRECTIONAL）は中央＝緑
+## （地球基準）→両端＝赤（極端）にし、directionの符号でどちら側に振れるかだけ変える。
+## どちらも白い針が現在値の位置を指す──塗りつぶし量で値を表す普通のプログレスバーとは違い、
+## 「今どのあたりにいるか」を一目で見せる速度計に近い方式。
+## 幅は固定値を持たず、親（_make_axis_cardのvbox、name/value_labelの幅で決まる）に合わせて
+## 毎フレーム広がる（_draw_gauge参照）。カードの内枠にぴったり収まるようにするため。
+func _make_gauge(value: int, bidirectional: bool = false, direction: int = 1) -> Control:
+	var gauge := Control.new()
+	gauge.custom_minimum_size = Vector2(GAUGE_WIDTH, GAUGE_HEIGHT + 6)
+	gauge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gauge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gauge.draw.connect(_draw_gauge.bind(gauge, value, bidirectional, direction))
+	return gauge
+
+func _draw_gauge(gauge: Control, value: int, bidirectional: bool, direction: int) -> void:
+	var width: float = gauge.size.x
+	var track_top := 3.0
+	var band_width: float = width / GAUGE_BANDS
+	for i in range(GAUGE_BANDS):
+		var t: float
+		if bidirectional:
+			var band_center: float = (i + 0.5) * band_width
+			t = clamp(absf(band_center - width / 2.0) / (width / 2.0), 0.0, 1.0)
+		else:
+			t = float(i) / (GAUGE_BANDS - 1)
+		var rect := Rect2(i * band_width, track_top, band_width + 0.5, GAUGE_HEIGHT)
+		gauge.draw_rect(rect, _gauge_color_at(t), true)
+
+	var needle_x: float
+	if bidirectional:
+		needle_x = width / 2.0 + float(direction) * clamp(value / 100.0, 0.0, 1.0) * (width / 2.0)
+	else:
+		needle_x = clamp(value / 100.0, 0.0, 1.0) * width
+	gauge.draw_line(Vector2(needle_x, 0.0), Vector2(needle_x, GAUGE_HEIGHT + track_top * 2.0), Color.WHITE, 2.0)
+
+## 0.0〜0.5＝緑→黄、0.5〜1.0＝黄→赤の2区間で線形補間（緑↔赤の直接補間は中間で
+## くすんだ茶色を通ってしまうため、黄色を経由させる）。
+func _gauge_color_at(t: float) -> Color:
+	if t < 0.5:
+		return GAUGE_GOOD.lerp(GAUGE_WARN, t / 0.5)
+	return GAUGE_WARN.lerp(GAUGE_BAD, (t - 0.5) / 0.5)
+
+## 色付き円バッジ＋中央の白アイコン、というペアを1つのControlとして組み立てる
+## （エリア施設セルで使う）。badge_sizeが円の直径、icon_sizeがその中に収めるアイコンの
+## 一辺。円は小さくても潰れない「色の塊」として一次シグナル、アイコン形状は二次シグナル。
+## game-icons.netの細い線画は太らせられず読みにくかったため、太い塗りつぶしシルエットの
+## Material Symbols "Filled"スタイルに差し替えた経緯がある（icons/README.md参照）。
+func _make_icon_badge(icon_texture: Texture2D, badge_color: Color, badge_size: int, icon_size: int) -> Control:
+	var badge := Panel.new()
+	badge.custom_minimum_size = Vector2(badge_size, badge_size)
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var badge_box := StyleBoxFlat.new()
+	badge_box.bg_color = badge_color
+	badge_box.set_corner_radius_all(badge_size / 2)
+	badge.add_theme_stylebox_override("panel", badge_box)
+
+	var icon := TextureRect.new()
+	icon.texture = icon_texture
+	icon.custom_minimum_size = Vector2(icon_size, icon_size)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# 元SVGは48x48/512x512等で書き出されており、これを20px前後まで大きく縮小して描く。
+	# ミップマップ無しのLinearだと縮小時にジャギーが出るため、ミップマップ付きを明示する
+	# （icons/*.svg.importのmipmaps/generateも合わせてtrueにしてある）。
+	icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	badge.add_child(icon)
+	_anchor_center(icon, icon_size)
+
+	return badge
+
+## Control.set_anchors_and_offsets_preset(CENTER)は呼び出し時点のcontrol自身のサイズを見て
+## オフセットを計算するため、add_child直後（まだ実サイズが確定していない）に呼ぶと
+## 「左上を中心点に固定→次のレイアウトパスでサイズだけ右下に育つ」形でずれる
+## （実機レビューで発覚。関連：icons/README.md）。sizeは呼び出し側が既に知っている値を渡し、
+## オフセットを直接計算することでこの問題を避ける。
+func _anchor_center(control: Control, size: float) -> void:
+	control.anchor_left = 0.5
+	control.anchor_top = 0.5
+	control.anchor_right = 0.5
+	control.anchor_bottom = 0.5
+	control.offset_left = -size / 2.0
+	control.offset_top = -size / 2.0
+	control.offset_right = size / 2.0
+	control.offset_bottom = size / 2.0
 
 const COLONY_TABLE_HEADERS := ["株", "個体数", "適合率", "影響"]
 
@@ -347,10 +513,31 @@ func _update_habitation_section(body: Dictionary) -> void:
 ## テラスフィアのみ／無）を枠色で示し、稼働中の施設があれば短縮した2文字を表示する。
 ## クリックすると建設用のポップアップを開く（_open_area_popup）。
 const AREA_GRID_COLUMNS := 4
-const FACILITY_SHORT_LABEL := {
-	"habitat": "居住", "farm": "農場", "power_plant": "発電",
-	"purifier": "浄化", "stabilizer": "安定", "comm_relay": "通信",
-	"shipyard": "造船", "parliament": "議会",
+## Material Symbols "Filled"（Google、Apache 2.0）。game-icons.netの細い線画アイコンは
+## このサイズだと太らせられず読みにくいままだったため差し替えた（icons/README.md参照）。
+const FACILITY_ICON := {
+	"habitat": preload("res://icons/facility_habitat.svg"),
+	"farm": preload("res://icons/facility_farm.svg"),
+	"power_plant": preload("res://icons/facility_power_plant.svg"),
+	"purifier": preload("res://icons/facility_purifier.svg"),
+	"stabilizer": preload("res://icons/facility_stabilizer.svg"),
+	"comm_relay": preload("res://icons/facility_comm_relay.svg"),
+	"shipyard": preload("res://icons/facility_shipyard.svg"),
+	"parliament": preload("res://icons/facility_parliament.svg"),
+}
+## 施設個別ではなく機能カテゴリ単位で色分けする（8色は隣接セルで見分けにくいため）。
+## habitation.md「施設（エリア＝建物スロット）」の分類に沿って4群にまとめた。
+const FACILITY_GROUP := {
+	"habitat": "human", "farm": "human",
+	"power_plant": "infra", "purifier": "infra", "comm_relay": "infra",
+	"parliament": "governance", "stabilizer": "governance",
+	"shipyard": "special",
+}
+const FACILITY_GROUP_COLOR := {
+	"human": Color(0.239, 0.455, 0.761),       # 生活系（居住・農場）＝ブルー
+	"infra": Color(0.208, 0.600, 0.318),       # インフラ系（発電・浄化・通信）＝グリーン
+	"governance": Color(0.694, 0.278, 0.549),  # 統治系（議会・安定化）＝マゼンタ
+	"special": Color(0.769, 0.416, 0.173),     # 特殊（造船）＝オレンジ
 }
 const AREA_CELL_COLOR := {
 	"active": Color(0.290, 0.671, 0.620),      # テラスフィア＋施設稼働
@@ -361,6 +548,7 @@ const AREA_CELL_COLOR := {
 var _area_grid: GridContainer = null
 var _area_cosmo_shell_button: LinkButton = null
 var _area_cell_buttons: Array = []  # index -> Button
+var _area_cell_badges: Array = []  # index -> Control（_make_icon_badge、facility==""ならhidden）
 
 func _update_area_section(body: Dictionary) -> void:
 	if not body.get("explored", false) or not body.has("radius_km"):
@@ -403,8 +591,16 @@ func _update_area_section(body: Dictionary) -> void:
 		_area_grid.add_child(cell)
 		_area_cell_buttons.append(cell)
 
+		# バッジは施設アイコン用の色付き円（_make_icon_badge）。ボタン自身の背景・枠は
+		# _style_area_cell()が状態色で塗るため、バッジは常にColor.WHITEでダミー生成しておき、
+		# 実際のテクスチャ・色は_style_area_cell()側で毎回上書きする。
+		var badge := _make_icon_badge(null, Color.WHITE, 36, 22)
+		cell.add_child(badge)
+		_anchor_center(badge, 36)
+		_area_cell_badges.append(badge)
+
 	for i in range(zone.areas.size()):
-		_style_area_cell(_area_cell_buttons[i], body_id, i)
+		_style_area_cell(_area_cell_buttons[i], _area_cell_badges[i], body_id, i)
 
 ## ボタンは初回しか生成しない（クラスタ上部の注記参照）ため、天体を切り替えても
 ## 同じセルが再利用される。押下時の呼び出し先を毎回「今表示中のbody_id」に
@@ -423,18 +619,28 @@ func _area_state(body_id: String, area_index: int) -> String:
 		return "terasphere"
 	return "none"
 
-func _style_area_cell(cell: Button, body_id: String, area_index: int) -> void:
+func _style_area_cell(cell: Button, badge: Control, body_id: String, area_index: int) -> void:
 	_bind_area_cell(cell, body_id, area_index)
 	var zone: Dictionary = Habitation.get_zone(body_id)
 	var area: Dictionary = zone.areas[area_index]
 	var state: String = _area_state(body_id, area_index)
-	cell.text = FACILITY_SHORT_LABEL.get(area.facility, "")
+	cell.text = ""
+	cell.tooltip_text = Habitation.FACILITIES[area.facility].label if area.facility != "" else ""
+
+	badge.visible = area.facility != ""
+	if area.facility != "":
+		var icon: TextureRect = badge.get_child(0)
+		icon.texture = FACILITY_ICON.get(area.facility)
+		var group: String = FACILITY_GROUP.get(area.facility, "")
+		var badge_box: StyleBoxFlat = badge.get_theme_stylebox("panel")
+		badge_box.bg_color = FACILITY_GROUP_COLOR.get(group, Color(0.4, 0.4, 0.4))
 
 	var box := StyleBoxFlat.new()
 	box.bg_color = Color(0.051, 0.055, 0.122, 0.6)
 	box.border_color = AREA_CELL_COLOR[state]
 	box.set_border_width_all(2)
 	box.set_corner_radius_all(4)
+	box.set_content_margin_all(6)
 	cell.add_theme_stylebox_override("normal", box)
 	cell.add_theme_stylebox_override("hover", box)
 	cell.add_theme_stylebox_override("pressed", box)
@@ -471,8 +677,17 @@ func _open_area_popup(body_id: String, area_index: int) -> void:
 		)
 		area_popup_action_slot.add_child(geo_btn)
 	elif area.facility == "":
+		# 未建設の施設が多いため、エリアグリッドと同じ色付き円＋アイコンを一覧の各行にも
+		# 付けて見分けやすくする（FACILITY_ICON・FACILITY_GROUP_COLORを流用）。
 		for facility_key in Habitation.FACILITIES:
 			var spec: Dictionary = Habitation.FACILITIES[facility_key]
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 6)
+			var group: String = FACILITY_GROUP.get(facility_key, "")
+			row.add_child(_make_icon_badge(
+				FACILITY_ICON.get(facility_key), FACILITY_GROUP_COLOR.get(group, Color(0.4, 0.4, 0.4)), 20, 13
+			))
+
 			var btn := UiStyle.make_link("%sを建設（%d EU）" % [spec.label, int(spec.cost)])
 			btn.disabled = not Habitation.can_build_at(body_id, area_index, facility_key)
 			btn.pressed.connect(func():
@@ -480,7 +695,8 @@ func _open_area_popup(body_id: String, area_index: int) -> void:
 				refresh()
 				_open_area_popup(body_id, area_index)
 			)
-			area_popup_action_slot.add_child(btn)
+			row.add_child(btn)
+			area_popup_action_slot.add_child(row)
 
 	area_popup.reset_size()
 	area_popup.popup_centered()
