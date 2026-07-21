@@ -239,10 +239,17 @@ underline_mode = 1
 [node name="Status" type="Label" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
 layout_mode = 2
 
-[node name="EU" type="Label" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
+[node name="ResourceRow" type="HBoxContainer" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="EU" type="Label" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn/ResourceRow"]
 layout_mode = 2
 
-[node name="Resources" type="Label" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
+[node name="Metal" type="Label" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn/ResourceRow"]
+layout_mode = 2
+
+[node name="RareMetal" type="Label" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn/ResourceRow"]
 layout_mode = 2
 
 [node name="Info" type="Label" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
@@ -253,6 +260,11 @@ autowrap_mode = 3
 layout_mode = 2
 theme_override_constants/separation = 2
 visible = false
+
+[node name="Action" type="LinkButton" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
+layout_mode = 2
+visible = false
+underline_mode = 1
 
 [node name="TerraformSection" type="VBoxContainer" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
 layout_mode = 2
@@ -268,11 +280,6 @@ visible = false
 layout_mode = 2
 theme_override_constants/separation = 6
 visible = false
-
-[node name="Action" type="LinkButton" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
-layout_mode = 2
-visible = false
-underline_mode = 1
 
 [node name="MoonsList" type="VBoxContainer" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
 layout_mode = 2

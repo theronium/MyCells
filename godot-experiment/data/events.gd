@@ -119,9 +119,10 @@ static var CHAIN := [
 		"id": "mars_10_migration_tech",
 		"title": "火星移民：技術開発",
 		## requiresはmars_05_dispatch（venus_07・mars_06と同じ分岐点）にする。ジオデシックドームは
-		## 天体の大気組成（atmosphere_type）とは無関係に、天体が調査済みでありさえすれば建設できる
-		## （habitation.gd can_build_geodesic_at参照）ため、火星のテラフォーミング完了（mars_06）や
-		## 金星編（venus_07〜09）の完了を待たせる必然性が無い。venus_07のコメントと同じ理由で、
+		## 天体の大気組成（atmosphere_type）とは無関係に、調査済み・菌の定着済みでさえあれば
+		## 建設できる（habitation.gd can_build_geodesic_at参照）。菌の定着はmars_05_dispatchの
+		## 時点で既に満たされているため、火星のテラフォーミング完了（mars_06）や金星編
+		## （venus_07〜09）の完了を待たせる必然性が無い。venus_07のコメントと同じ理由で、
 		## 完了までに時間のかかる他分岐の待機中もプレイヤーが手を動かせるようにする。
 		##
 		## CHAIN内の配置はvenus_09の後・mars_06（プレイヤー操作不要の背景イベント）の前にする。
@@ -141,7 +142,7 @@ static var CHAIN := [
 	{
 		"id": "mars_11_build_dome_and_habitat",
 		"title": "火星移民：ドームと居住区を建設",
-		"body": "火星を選び、管理区域欄のエリアグリッドから空きエリアを1つ選んでください。「ジオデシックドームを建設」を実行した後、同じエリアで続けて「居住区を建設」を実行します。",
+		"body": "火星を選び、管理区域欄のエリアグリッドから空きエリアを1つ選んでください。「ジオデシックドームを建設」を実行し、完成を待ってから同じエリアで「居住区を建設」を実行します（どちらも建設には数十日かかります）。",
 		"requires": "mars_10_migration_tech", "target_id": "mars",
 		"check": func() -> bool:
 			for a in Habitation.get_zone("mars").areas:
@@ -156,6 +157,45 @@ static var CHAIN := [
 		"requires": "mars_11_build_dome_and_habitat", "target_id": "mars",
 		"check": func() -> bool:
 			return Habitation.get_zone("mars").population > 0.0,
+	},
+	{
+		"id": "snow_01_mars_shipyard",
+		"title": "スノーライン超え：火星に造船所を建設",
+		"body": "火星の管理区域に造船所を建設してください。造船所を持つ天体は、目的地に近ければ地球圏の代わりに出発点として自動的に選ばれます──火星は地球圏より木星圏に近いため、以後の遠征日数が短縮されます。",
+		"requires": "mars_12_send_migrants", "target_id": "mars",
+		"check": func() -> bool:
+			for a in Habitation.get_zone("mars").areas:
+				if a.facility == "shipyard":
+					return true
+			return false,
+	},
+	{
+		"id": "snow_02_fungal_reinforce",
+		"title": "スノーライン超え：菌強化Lv3",
+		## target_idは特定の天体に紐付かない（技術ツリーでの開発のみが必要な行動のため）ので
+		## 空のままにする。mars_10_migration_techのようにtarget_idを流用して天体を光らせる
+		## 手も検討したが、この技術はスノーライン以遠の全天体に効くため特定の1天体を選ぶと
+		## かえって誤解を招くと判断した。
+		"body": "技術ツリーで「菌強化」をLv3まで開発してください。Lv3になるとスノーライン（火星と小惑星帯の間）以遠の天体でも追加の耐性ボーナスが働くようになり、実用的な生息が可能になります。",
+		"requires": "snow_01_mars_shipyard", "target_id": "",
+		"check": func() -> bool:
+			return Research.level_of("fungal_reinforce") >= 3,
+	},
+	{
+		"id": "snow_03_survey_ceres",
+		"title": "スノーライン超え：ケレスを調査",
+		"body": "小惑星帯唯一の準惑星、ケレスを調査しましょう。ケレスを選び、「調査船を送る」を実行してください。",
+		"requires": "snow_02_fungal_reinforce", "target_id": "ceres",
+		"check": func() -> bool:
+			return Bodies.find_body("ceres").get("explored", false),
+	},
+	{
+		"id": "snow_04_jupiter_colonize",
+		"title": "スノーライン超え：木星へ定着",
+		"body": "木星へ菌を送りましょう。菌強化Lv3の耐性ボーナスがあれば、スノーライン以遠でも十分な適合率を確保できます。木星を選び、「菌を送る」を実行してください。",
+		"requires": "snow_03_survey_ceres", "target_id": "jupiter",
+		"check": func() -> bool:
+			return Colonies.has_colony("jupiter"),
 	},
 	{
 		"id": "mars_06_terraform_complete",

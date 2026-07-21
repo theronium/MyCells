@@ -171,6 +171,10 @@ func _on_view_changed(view_label: String, is_moon_view: bool) -> void:
 	_back_button.visible = is_moon_view
 
 func _on_request_moon_view(planet_id: String) -> void:
+	# orbit_map.show_moon_view()はもう何も自動選択しないため、遷移前（惑星本体）の
+	# 詳細パネルを開いたままにしておくと、衛星ビューに切り替わった後も内容が
+	# 更新されないまま画面を塞ぎ続けてしまう。ここで明示的に閉じる。
+	detail_panel.visible = false
 	orbit_map.show_moon_view(planet_id)
 
 func _on_speed_selected(index: int) -> void:

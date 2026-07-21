@@ -13,8 +13,9 @@ signal request_moon_view(planet_id: String)
 @onready var close_button: Button = $Margin/RootVBox/Header/CloseButton
 @onready var swarm_back_link: LinkButton = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/SwarmBackLink
 @onready var status_label: Label = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/Status
-@onready var eu_label: Label = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/EU
-@onready var resources_label: Label = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/Resources
+@onready var eu_label: Label = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/ResourceRow/EU
+@onready var metal_label: Label = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/ResourceRow/Metal
+@onready var rare_metal_label: Label = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/ResourceRow/RareMetal
 @onready var info_label: Label = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/Info
 @onready var env_section: VBoxContainer = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/EnvSection
 @onready var terraform_section: VBoxContainer = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/TerraformSection
@@ -54,11 +55,11 @@ func show_body(body: Dictionary) -> void:
 	status_label.text = STATUS_TEXT.get(body.status, "情報")
 	status_label.add_theme_color_override("font_color", Bodies.STATUS_COLOR.get(body.status, Color.WHITE))
 	if body.eu == null:
-		eu_label.text = "EU収支：—"
+		eu_label.text = "⚡ EU: —"
 	else:
 		var sign_str := "+" if body.eu >= 0 else ""
-		eu_label.text = "EU収支：%s%d/月" % [sign_str, body.eu]
-	_update_resources_label(body)
+		eu_label.text = "⚡ EU: %s%d/月" % [sign_str, body.eu]
+	_update_resources_labels(body)
 	info_label.text = _objective_hint(body) + body.info
 
 	_update_env_section(body)
@@ -105,12 +106,17 @@ func _active_mission_for(id: String):
 	return null
 
 ## 金属・レアメタルはEUとは独立した資源（Colonies.monthly_tick()がbody.metal/rare_metalに書き込む）。
-func _update_resources_label(body: Dictionary) -> void:
-	if not body.has("metal") and not body.has("rare_metal"):
-		resources_label.visible = false
+## ヘッダー（main.tscn HUD）と同じアイコン付き・区切り無しの1行表示に揃える
+## （以前はEUと資源で別行・別見出し「EU収支：」「資源：」に分かれていたが、天体1つの
+## 収支としては分ける意味が薄く、見た目もヘッダーと揃っていなかった）。
+func _update_resources_labels(body: Dictionary) -> void:
+	var has_resources: bool = body.has("metal") or body.has("rare_metal")
+	metal_label.visible = has_resources
+	rare_metal_label.visible = has_resources
+	if not has_resources:
 		return
-	resources_label.visible = true
-	resources_label.text = "資源：金属+%d・レア+%d／月" % [int(body.get("metal", 0)), int(body.get("rare_metal", 0))]
+	metal_label.text = "⛏️ 金属: +%d/月" % int(body.get("metal", 0))
+	rare_metal_label.text = "💎 レア: +%d/月" % int(body.get("rare_metal", 0))
 
 ## events.gd「進行中」イベントのtarget_idが今見ている天体と一致する場合、何をすべきかを
 ## info_label冒頭に差し込む（発見済み天体はhost_id経由でtarget_id="earth_trojans"等の
@@ -562,6 +568,7 @@ const FACILITY_GROUP_COLOR := {
 const AREA_CELL_COLOR := {
 	"active": Color(0.290, 0.671, 0.620),      # テラスフィア＋施設稼働
 	"terasphere": Color(0.890, 0.635, 0.302),  # テラスフィアのみ
+	"building": Color(0.851, 0.741, 0.243),    # 建設中（黄色）
 	"none": Color(0.361, 0.349, 0.471),        # 無
 }
 
@@ -596,14 +603,19 @@ func _update_area_section(body: Dictionary) -> void:
 
 	_area_cosmo_shell_button.visible = not zone.cosmo_shell
 	if not zone.cosmo_shell:
-		_area_cosmo_shell_button.text = "コスモシェルを建設（%d EU）" % int(Habitation.cosmo_shell_cost(body_id))
-		_area_cosmo_shell_button.disabled = not Habitation.can_build_cosmo_shell(body_id)
 		for connection in _area_cosmo_shell_button.pressed.get_connections():
 			_area_cosmo_shell_button.pressed.disconnect(connection.callable)
-		_area_cosmo_shell_button.pressed.connect(func():
-			Habitation.build_cosmo_shell(body_id)
-			refresh()
-		)
+		var building: Dictionary = Habitation.cosmo_shell_building(body_id)
+		if not building.is_empty():
+			_area_cosmo_shell_button.text = "コスモシェル建設中（残り%d日）" % int(building.days_left)
+			_area_cosmo_shell_button.disabled = true
+		else:
+			_area_cosmo_shell_button.text = "コスモシェルを建設（%d EU）" % int(Habitation.cosmo_shell_cost(body_id))
+			_area_cosmo_shell_button.disabled = not Habitation.can_build_cosmo_shell(body_id)
+			_area_cosmo_shell_button.pressed.connect(func():
+				Habitation.build_cosmo_shell(body_id)
+				refresh()
+			)
 
 	while _area_cell_buttons.size() < zone.areas.size():
 		var cell := Button.new()
@@ -638,6 +650,9 @@ func _bind_area_cell(cell: Button, body_id: String, area_index: int) -> void:
 func _area_state(body_id: String, area_index: int) -> String:
 	var zone: Dictionary = Habitation.get_zone(body_id)
 	var area: Dictionary = zone.areas[area_index]
+	if not Habitation.geodesic_building_at(body_id, area_index).is_empty() \
+		or not Habitation.facility_building_at(body_id, area_index).is_empty():
+		return "building"
 	if area.facility != "":
 		return "active"
 	if Habitation.area_has_terasphere(body_id, area_index):
@@ -652,13 +667,21 @@ func _style_area_cell(cell: Button, badge: Control, body_id: String, area_index:
 	cell.text = ""
 	cell.tooltip_text = Habitation.FACILITIES[area.facility].label if area.facility != "" else ""
 
-	badge.visible = area.facility != ""
-	if area.facility != "":
-		var icon: TextureRect = badge.get_child(0)
-		icon.texture = FACILITY_ICON.get(area.facility)
-		var group: String = FACILITY_GROUP.get(area.facility, "")
-		var badge_box: StyleBoxFlat = badge.get_theme_stylebox("panel")
-		badge_box.bg_color = FACILITY_GROUP_COLOR.get(group, Color(0.4, 0.4, 0.4))
+	if state == "building":
+		var building: Dictionary = Habitation.geodesic_building_at(body_id, area_index)
+		if building.is_empty():
+			building = Habitation.facility_building_at(body_id, area_index)
+		badge.visible = false
+		cell.text = "残%d日" % int(building.get("days_left", 0))
+		cell.tooltip_text = "建設中"
+	else:
+		badge.visible = area.facility != ""
+		if area.facility != "":
+			var icon: TextureRect = badge.get_child(0)
+			icon.texture = FACILITY_ICON.get(area.facility)
+			var group: String = FACILITY_GROUP.get(area.facility, "")
+			var badge_box: StyleBoxFlat = badge.get_theme_stylebox("panel")
+			badge_box.bg_color = FACILITY_GROUP_COLOR.get(group, Color(0.4, 0.4, 0.4))
 
 	var box := StyleBoxFlat.new()
 	box.bg_color = Color(0.051, 0.055, 0.122, 0.6)
@@ -680,6 +703,22 @@ func _open_area_popup(body_id: String, area_index: int) -> void:
 	var state: String = _area_state(body_id, area_index)
 
 	area_popup_title.text = "エリア%d" % (area_index + 1)
+	for child in area_popup_action_slot.get_children():
+		area_popup_action_slot.remove_child(child)
+		child.queue_free()
+
+	if state == "building":
+		var building: Dictionary = Habitation.geodesic_building_at(body_id, area_index)
+		if not building.is_empty():
+			area_popup_status.text = "建設中：ジオデシックドーム（残り%d日）" % int(building.days_left)
+		else:
+			building = Habitation.facility_building_at(body_id, area_index)
+			var label: String = Habitation.FACILITIES[building.facility_key].label
+			area_popup_status.text = "建設中：%s（残り%d日）" % [label, int(building.days_left)]
+		area_popup.reset_size()
+		area_popup.popup_centered()
+		return
+
 	match state:
 		"active":
 			area_popup_status.text = "テラスフィア環境／施設：%s" % Habitation.FACILITIES[area.facility].label
@@ -687,10 +726,6 @@ func _open_area_popup(body_id: String, area_index: int) -> void:
 			area_popup_status.text = "テラスフィア環境／施設：なし"
 		_:
 			area_popup_status.text = "テラスフィアではない環境"
-
-	for child in area_popup_action_slot.get_children():
-		area_popup_action_slot.remove_child(child)
-		child.queue_free()
 
 	if not Habitation.area_has_terasphere(body_id, area_index):
 		var geo_btn := UiStyle.make_link("ジオデシックドームを建設（%d EU）" % int(Habitation.GEODESIC_COST))
@@ -741,6 +776,8 @@ func _open_area_popup(body_id: String, area_index: int) -> void:
 func _geodesic_disabled_reason(body_id: String) -> String:
 	if not Bodies.find_body(body_id).get("explored", false):
 		return "（未調査）"
+	if not Colonies.has_colony(body_id):
+		return "（要：菌類コロニーの定着）"
 	if Research.level_of("geodesic_dome") <= 0:
 		return "（要：技術ツリーで「ジオデシックドーム」を研究）"
 	if Economy.total_eu < Habitation.GEODESIC_COST:

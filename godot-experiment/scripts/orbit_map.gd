@@ -74,6 +74,7 @@ func _process(delta: float) -> void:
 		var month_of_year: int = month_index % MONTHS_PER_YEAR + 1
 		Missions.tick_day()
 		Research.tick_day()
+		Habitation.tick_day()
 		if day_of_month == 1:
 			Colonies.monthly_tick()
 			Economy.monthly_tick()
@@ -143,7 +144,9 @@ func show_moon_view(planet_id: String) -> void:
 		if not moon_a.is_empty() and not moon_b.is_empty():
 			_add_horseshoe_pair(moon_a, moon_b, pair)
 	print("[orbit_map] moon view (", planet_id, ") ready. dots=", _dots.size())
-	select_first()
+	# show_system_view()と同じ理由（誤操作防止）に加え、衛星ビューに入った直後に
+	# 詳細パネルが自動で開いて画面を塞いでしまう問題があったため、ここでも
+	# select_first()は呼ばない（未選択のまま表示する）。
 	view_changed.emit("%s圏" % planet.name, true)
 	_refresh_event_target_marker()
 	queue_redraw()

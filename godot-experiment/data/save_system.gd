@@ -13,7 +13,7 @@ const MUTABLE_BODY_FIELDS := [
 	"explored", "composition", "axes", "atmosphere_type", "thermal_leaning", "axes_original",
 	"terraform_progress", "terraform_progress_by_group", "emergence_progress",
 	"status", "purpose", "info", "eu", "metal", "rare_metal",
-	"pollution", "radiation_original",
+	"pollution", "radiation_original", "species_status",
 ]
 
 func _ready() -> void:

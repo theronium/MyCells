@@ -59,6 +59,14 @@ const GEODESIC_COST := 4000.0
 const GEODESIC_UPKEEP := 20.0
 const COSMO_SHELL_UPKEEP := 200.0
 
+## research.gd・missions.gdと同じ「コストは即時徴収・完了は日数待ち」パターン（tick_day()参照）。
+## 以前は建設ボタンを押した瞬間に即完成していたが、研究・派遣・移民は全部日数がかかる中で
+## 建造だけが唯一の例外だったため揃える。ジオデシックはgeodesic_domeの研究dev_days(30)、
+## コスモシェルはcosmo_shellの研究dev_days(90)と同じ日数にして体感を揃えた。
+const GEODESIC_BUILD_DAYS := 30
+const FACILITY_BUILD_DAYS := 20
+const COSMO_SHELL_BUILD_DAYS := 90
+
 ## コスモシェルは天体全体を一括で被覆するため、GEODESIC_COSTのエリア単価を基準に
 ## area_countへスケールさせる（一括投資扱いでジオデシックを1つずつ建てるより15%割安）。
 ## 旧仮値の60000 EUは地球圏サイズ（area_count=16相当）でおおむね揃うよう係数を選んだ
@@ -77,14 +85,56 @@ func cosmo_shell_cost(body_id: String) -> float:
 ## エリア数はBodies.area_count(body)から決まる（habitation.md「エリア数の算出」）。
 var zones: Dictionary = {}
 
+## key -> {body_id, kind("geodesic"|"facility"|"cosmo_shell"), area_index(cosmo_shellは-1),
+## facility_key(facilityのみ), days_left, total_days}。Research.in_progressと同じ形。
+var in_progress: Dictionary = {}
+
 func reset() -> void:
 	zones = {}
+	in_progress = {}
 
 func get_save_state() -> Dictionary:
-	return {"zones": zones}
+	return {"zones": zones, "in_progress": in_progress}
 
 func load_save_state(data: Dictionary) -> void:
 	zones = data.get("zones", {}).duplicate(true)
+	in_progress = data.get("in_progress", {}).duplicate(true)
+
+func _area_build_key(body_id: String, area_index: int, kind: String) -> String:
+	return "%s#%d#%s" % [body_id, area_index, kind]
+
+func _cosmo_shell_build_key(body_id: String) -> String:
+	return "%s#cosmo_shell" % body_id
+
+## detail_panel.gdのエリアグリッド・ポップアップ表示用。無ければ空Dictionaryを返す。
+func geodesic_building_at(body_id: String, area_index: int) -> Dictionary:
+	return in_progress.get(_area_build_key(body_id, area_index, "geodesic"), {})
+
+func facility_building_at(body_id: String, area_index: int) -> Dictionary:
+	return in_progress.get(_area_build_key(body_id, area_index, "facility"), {})
+
+func cosmo_shell_building(body_id: String) -> Dictionary:
+	return in_progress.get(_cosmo_shell_build_key(body_id), {})
+
+## Research.tick_day()と同じ日次パターン。orbit_map.gdの日次ループから呼ぶ。
+func tick_day() -> void:
+	var completed: Array = []
+	for key in in_progress:
+		in_progress[key].days_left -= 1
+		if in_progress[key].days_left <= 0:
+			completed.append(key)
+	for key in completed:
+		var entry: Dictionary = in_progress[key]
+		in_progress.erase(key)
+		var zone: Dictionary = get_zone(entry.body_id)
+		match entry.kind:
+			"geodesic":
+				zone.areas[entry.area_index].structure = "geodesic"
+			"facility":
+				zone.areas[entry.area_index].facility = entry.facility_key
+			"cosmo_shell":
+				zone.cosmo_shell = true
+		zone_changed.emit(entry.body_id)
 
 ## 存在しなければ天体のarea_countぶんの空きエリアで新規作成する。既存分もarea_countが
 ## 増えていれば（研究等での将来拡張）追いエリアを補充する。減ることは無い前提。
@@ -154,8 +204,14 @@ func has_managed_zone(body_id: String) -> bool:
 ## ジオデシックドームはエリア単位（design/habitation.md「施設（エリア＝建物スロット）」）。
 ## すでにテラスフィア相当（自前ドーム／天体の自然環境／コスモシェル）のエリアは
 ## 二重投資の意味が無いため建設不可とする。
+##
+## Colonies.has_colony()＝菌の定着済みも前提にする。以前は調査済みでさえあれば
+## 定着ゼロの天体にもいきなり人間のドームを建てられ、habitation.md冒頭の
+## 「菌類の拡大が人間文明の拡大を伴走させる」という設計意図と矛盾していた。
 func can_build_geodesic_at(body_id: String, area_index: int) -> bool:
 	if not Bodies.find_body(body_id).get("explored", false):
+		return false
+	if not Colonies.has_colony(body_id):
 		return false
 	if Research.level_of("geodesic_dome") <= 0:
 		return false
@@ -164,6 +220,8 @@ func can_build_geodesic_at(body_id: String, area_index: int) -> bool:
 		return false
 	if area_has_terasphere(body_id, area_index):
 		return false
+	if in_progress.has(_area_build_key(body_id, area_index, "geodesic")):
+		return false
 	return Economy.total_eu >= GEODESIC_COST
 
 func build_geodesic_at(body_id: String, area_index: int) -> bool:
@@ -171,8 +229,10 @@ func build_geodesic_at(body_id: String, area_index: int) -> bool:
 		return false
 	if not Economy.spend(GEODESIC_COST):
 		return false
-	var zone: Dictionary = get_zone(body_id)
-	zone.areas[area_index].structure = "geodesic"
+	in_progress[_area_build_key(body_id, area_index, "geodesic")] = {
+		"body_id": body_id, "kind": "geodesic", "area_index": area_index,
+		"days_left": GEODESIC_BUILD_DAYS, "total_days": GEODESIC_BUILD_DAYS,
+	}
 	zone_changed.emit(body_id)
 	return true
 
@@ -185,6 +245,8 @@ func can_build_at(body_id: String, area_index: int, facility_key: String) -> boo
 		return false
 	if not Bodies.find_body(body_id).get("explored", false):
 		return false
+	if not Colonies.has_colony(body_id):
+		return false
 	var spec: Dictionary = FACILITIES[facility_key]
 	var req_tech: String = spec.get("requires_tech", "")
 	if req_tech != "" and Research.level_of(req_tech) <= 0:
@@ -196,6 +258,8 @@ func can_build_at(body_id: String, area_index: int, facility_key: String) -> boo
 		return false
 	if not area_has_terasphere(body_id, area_index):
 		return false
+	if in_progress.has(_area_build_key(body_id, area_index, "facility")):
+		return false
 	return Economy.total_eu >= float(spec.cost)
 
 func build_at(body_id: String, area_index: int, facility_key: String) -> bool:
@@ -204,8 +268,10 @@ func build_at(body_id: String, area_index: int, facility_key: String) -> bool:
 	var spec: Dictionary = FACILITIES[facility_key]
 	if not Economy.spend(float(spec.cost)):
 		return false
-	var zone: Dictionary = get_zone(body_id)
-	zone.areas[area_index].facility = facility_key
+	in_progress[_area_build_key(body_id, area_index, "facility")] = {
+		"body_id": body_id, "kind": "facility", "area_index": area_index,
+		"facility_key": facility_key, "days_left": FACILITY_BUILD_DAYS, "total_days": FACILITY_BUILD_DAYS,
+	}
 	zone_changed.emit(body_id)
 	return true
 
@@ -215,10 +281,14 @@ func build_at(body_id: String, area_index: int, facility_key: String) -> bool:
 func can_build_cosmo_shell(body_id: String) -> bool:
 	if not Bodies.find_body(body_id).get("explored", false):
 		return false
+	if not Colonies.has_colony(body_id):
+		return false
 	if Research.level_of("cosmo_shell") <= 0:
 		return false
 	var zone: Dictionary = get_zone(body_id)
 	if zone.cosmo_shell:
+		return false
+	if in_progress.has(_cosmo_shell_build_key(body_id)):
 		return false
 	return Economy.total_eu >= cosmo_shell_cost(body_id)
 
@@ -227,8 +297,10 @@ func build_cosmo_shell(body_id: String) -> bool:
 		return false
 	if not Economy.spend(cosmo_shell_cost(body_id)):
 		return false
-	var zone: Dictionary = get_zone(body_id)
-	zone.cosmo_shell = true
+	in_progress[_cosmo_shell_build_key(body_id)] = {
+		"body_id": body_id, "kind": "cosmo_shell", "area_index": -1,
+		"days_left": COSMO_SHELL_BUILD_DAYS, "total_days": COSMO_SHELL_BUILD_DAYS,
+	}
 	zone_changed.emit(body_id)
 	return true
 
