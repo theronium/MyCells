@@ -24,6 +24,15 @@ func find_active(target_id: String):
 			return m
 	return null
 
+## detail_panel.gd「移民船を送る」ボタン用。find_active()は種類を問わず1件返すため、
+## 同じ天体に菌の派遣（dispatch）と移民船（migrate）が同時に進行中の場合に区別できない
+## （どちらも独立した輸送なので、片方が進行中でももう片方は送れてよい）。
+func find_active_by_kind(target_id: String, kind: String):
+	for m in active:
+		if m.target_id == target_id and m.kind == kind:
+			return m
+	return null
+
 ## orbit_map.gdの船マーカークリック判定用。マーカーはミッションuidで管理されているため。
 func find_by_uid(uid: int):
 	for m in active:
@@ -82,9 +91,20 @@ func start_dispatch(body: Dictionary, species_keys: Array, species_labels: Array
 ## research.md「移民実施」。地球圏（chronos）起点で移民船を派遣する（gameloop.md②の
 ## 航行の枠組みを人間輸送に流用）。Habitation.can_migrate()で居住区の空き容量・
 ## 移民船建造技術のLv1以上を確認済みであることが前提（main.gd呼び出し側で判定する）。
+##
+## 運ぶ人口はHabitation.find_migration_source()でその時点最多人口の天体（行き先自身は除く）
+## から選び、EUと同じく出発時点で即座に引く（Missions.DISPATCH_COST等と同じ「コストは
+## 即時徴収・完了は日数待ち」パターン）。以前は送り出し元から人口を引かずHabitation.
+## add_population()で目的地に人口を足すだけだったため、地球の人口が全く減らないまま
+## 無から人口が湧く不具合になっていた。
 func start_migration(body: Dictionary) -> bool:
+	var amount: float = Research.population_per_ship()
+	var source_id: String = Habitation.find_migration_source(amount, body.id)
+	if source_id == "":
+		return false
 	if not Economy.spend(MIGRATE_COST):
 		return false
+	Habitation.remove_population(source_id, amount)
 	var days := calc_travel_days(body)
 	active.append({
 		"uid": _next_uid, "target_id": body.id, "target_name": body.name, "kind": "migrate",

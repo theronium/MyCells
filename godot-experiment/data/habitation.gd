@@ -32,7 +32,7 @@ const FACILITIES := {
 		"cost": 3000.0, "upkeep": 15.0, "pollution_reduction_per_month": 6.0,
 	},
 	"stabilizer": {
-		"label": "安定化施設", "requires_tech": "migrant_ship",
+		"label": "治安機構", "requires_tech": "migrant_ship",
 		"cost": 3000.0, "upkeep": 15.0, "stability_per_month": 4.0,
 	},
 	"comm_relay": {
@@ -46,7 +46,7 @@ const FACILITIES := {
 		"label": "造船所", "requires_tech": "migrant_ship",
 		"cost": 3500.0, "upkeep": 15.0,
 	},
-	## 議会：人間居住地に社会・政治制度が無いのは不自然という判断から追加。安定化施設
+	## 議会：人間居住地に社会・政治制度が無いのは不自然という判断から追加。治安機構
 	## （物理的な緩和策）とは別枠の「統治の正統性」による政情値の直接的な引き上げとして、
 	## stabilizerより明確に高い効果を持たせる。
 	"parliament": {
@@ -176,7 +176,7 @@ func build_geodesic_at(body_id: String, area_index: int) -> bool:
 	zone_changed.emit(body_id)
 	return true
 
-## 通常施設（居住区・農場・発電所・浄化施設・安定化施設・通信中継施設）。テラスフィア
+## 通常施設（居住区・農場・発電所・浄化施設・治安機構・通信中継施設）。テラスフィア
 ## 相当のエリア（ジオデシックドーム被覆／天体の自然環境／コスモシェル）が前提
 ## （habitation.md「施設（エリア＝建物スロット）」）。どのエリアに置くかはプレイヤーが
 ## 明示的に選ぶ（detail_panel.gdのエリアグリッド・ポップアップ参照）。
@@ -249,7 +249,34 @@ func can_migrate(body_id: String) -> bool:
 		return false
 	if not has_terasphere_coverage(body_id):
 		return false
-	return population_capacity(body_id) > get_zone(body_id).population
+	if population_capacity(body_id) <= get_zone(body_id).population:
+		return false
+	return find_migration_source(Research.population_per_ship(), body_id) != ""
+
+## missions.gd start_migration()用。移民船が運ぶ人口は湧いて出るのではなく、その時点で
+## 最も人口の多い管理区域（exclude_idの行き先自身は除く）から引く――地球圏（chronos）に
+## 固定しないのは、将来他天体の人口が地球を上回った場合にも自然に人口の分散元が
+## 切り替わるようにするため。pressure.mdの「配線・接続の概念は持たせず」方針に沿い、
+## 複数天体にまたがる按分は行わない（1隻の輸送は必ず単一の送り出し元を持つ）。
+## amountぶんの人口を持つ天体が無ければ""を返す（＝移民不可）。
+func find_migration_source(amount: float, exclude_id: String = "") -> String:
+	var best_id: String = ""
+	var best_pop: float = 0.0
+	for body_id in zones.keys():
+		if body_id == exclude_id:
+			continue
+		var pop: float = zones[body_id].population
+		if pop > best_pop:
+			best_pop = pop
+			best_id = body_id
+	if best_pop < amount:
+		return ""
+	return best_id
+
+func remove_population(body_id: String, amount: float) -> void:
+	var zone: Dictionary = get_zone(body_id)
+	zone.population = max(0.0, zone.population - amount)
+	zone_changed.emit(body_id)
 
 func add_population(body_id: String, amount: float) -> void:
 	var zone: Dictionary = get_zone(body_id)

@@ -126,12 +126,18 @@ func _advance_terraform(body: Dictionary, colony: Dictionary) -> void:
 
 	# body.terraform_progressは表示用の単一値（detail_panel.gd参照）：必要な全グループのうち
 	# 最も遅れているものを採用する（1グループでも進化種が発現していなければ0のまま）。
-	var required_groups: Array = Bodies.terraform_groups_for(body)
-	var overall: float = 0.0
-	if not required_groups.is_empty():
-		overall = 100.0
-		for group in required_groups:
-			overall = min(overall, float(stored.get(group, 0.0)))
+	# atmosphere_typeが既にearth_likeに切り替わった後は、Bodies.terraform_groups_for()が
+	# ATMOSPHERE_TARGETS["earth_like"].target_axes（空）を参照して required_groups が
+	# 空配列になり、overallが0のまま計算されてしまう（＝達成直後の月から進捗表示が
+	# 100%→0%に戻ってしまう不具合があった）。切り替わり後は無条件に100%固定にする。
+	var overall: float = 100.0
+	if body.get("atmosphere_type", "") != "earth_like":
+		var required_groups: Array = Bodies.terraform_groups_for(body)
+		overall = 0.0
+		if not required_groups.is_empty():
+			overall = 100.0
+			for group in required_groups:
+				overall = min(overall, float(stored.get(group, 0.0)))
 	body["terraform_progress"] = overall
 
 	Bodies.apply_terraform_progress(body, stored)

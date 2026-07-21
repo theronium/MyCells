@@ -383,15 +383,23 @@ const BODIES_TEMPLATE := [
 	},
 	{
 		"id": "pluto", "name": "冥王星", "orbit_radius": 595.0, "orbit_months": 2977.1,
-		"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+		"status": "uncolonized", "eu": null, "purpose": "", "explored": false, "has_moons": true,
 		"info": "未調査。カイパーベルト内縁の準惑星、カロンとほぼ同サイズの二重天体を成すと推測される。",
 		"radius_km": 1188.0,
-	},
-	{
-		"id": "charon", "name": "カロン", "orbit_radius": 600.0, "orbit_months": 2977.1,
-		"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
-		"info": "未調査。冥王星とほぼ同サイズの衛星（準惑星）、共通重心は冥王星の外にあると推測される。",
-		"radius_km": 606.0,
+		## カロンは冥王星とほぼ同サイズで共通重心が冥王星の外にある珍しい二重天体だが、
+		## ゲーム内の扱いとしては他の衛星（フォボス・ダイモス等）と同じhost_id方式で
+		## 統一する。以前はcharonをBODIES直下の独立エントリにしていたため、太陽系マップに
+		## 冥王星と別々の点として現れ、公転周期が同じ(2977.1)にもかかわらずorbiterの初期
+		## 回転角(_add_body()のrandf()*TAU)が独立に決まるせいで、冥王星の周りを回っている
+		## ようには見えず「独立して動いている」ように見える不具合があった。
+		"moons": [
+			{
+				"id": "charon", "name": "カロン", "host_id": "pluto",
+				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+				"info": "未調査。冥王星とほぼ同サイズの衛星（準惑星）、共通重心は冥王星の外にあると推測される。",
+				"radius_km": 606.0,
+			},
+		],
 	},
 ]
 
@@ -458,6 +466,9 @@ const MOON_LAYOUT := {
 	},
 	"neptune": {
 		"triton": {"orbit_radius": 90.0, "orbit_months": 2.0},
+	},
+	"pluto": {
+		"charon": {"orbit_radius": 55.0, "orbit_months": 0.3},
 	},
 }
 

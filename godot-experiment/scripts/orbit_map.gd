@@ -52,9 +52,12 @@ var _drag_start_screen: Vector2 = Vector2.ZERO
 var _pan_start: Vector2 = Vector2.ZERO
 
 var _ship_markers: Dictionary = {}  # mission uid -> Node2D
+var _event_target_dot: Node2D = null  # events.gd 進行中イベントのtarget_idに対応する点（毎フレーム再描画してパルスさせる）
 
 func _ready() -> void:
 	show_system_view()
+	Events.event_started.connect(func(_event): _refresh_event_target_marker())
+	Events.chain_completed.connect(_refresh_event_target_marker)
 
 func _process(delta: float) -> void:
 	var scaled_delta: float = delta * speed_multiplier
@@ -92,6 +95,8 @@ func _process(delta: float) -> void:
 	# 残り日数・調査中バッジなどミッション進行に伴う見た目は、日付が進んだフレームでのみ再計算する
 	if advanced:
 		_refresh_all_dot_visuals()
+	if _event_target_dot != null:
+		_event_target_dot.queue_redraw()  # 目標バッジはパルスするので毎フレーム再描画する
 	queue_redraw()
 
 ## ---- ビュー管理 ----
@@ -105,11 +110,13 @@ func show_system_view() -> void:
 		_add_body(body)
 	print("[orbit_map] system view ready. dots=", _dots.size())
 	view_changed.emit("太陽系マップ", false)
+	# 新規ゲーム・起動直後は何も選択しない（誤って最初の点＝水星に調査船を送ってしまう
+	# 事故を防ぐため）。_return_to_idがある場合のみ、衛星ビューやロードから戻った先を
+	# 選び直す。
 	if _return_to_id != "":
 		select_body(_return_to_id)
 		_return_to_id = ""
-	else:
-		select_first()
+	_refresh_event_target_marker()
 	queue_redraw()
 
 func show_moon_view(planet_id: String) -> void:
@@ -138,6 +145,7 @@ func show_moon_view(planet_id: String) -> void:
 	print("[orbit_map] moon view (", planet_id, ") ready. dots=", _dots.size())
 	select_first()
 	view_changed.emit("%s圏" % planet.name, true)
+	_refresh_event_target_marker()
 	queue_redraw()
 
 func _clear_view() -> void:
@@ -424,3 +432,17 @@ func refresh_dot(body_id: String) -> void:
 	for entry in _dots:
 		if entry.body.id == body_id:
 			_apply_dot_visual(entry.dot, entry.body)
+
+## events.gd「進行中」イベントのtarget_idに対応する点をパルスする金色リングで
+## 目立たせ、対象天体を辿りやすくする（detail_panel.gdの🎯ヒントは選択後にしか
+## 見えないため、選ぶ前にどれを選べば良いか一目で分かるようにする補完）。
+## _dotsを作り直すshow_system_view/show_moon_viewの直後と、イベントの進行
+## （開始・チェーン完了）のたびに呼び直す。
+func _refresh_event_target_marker() -> void:
+	var target_id: String = Events.get_active_event().get("target_id", "")
+	_event_target_dot = null
+	for entry in _dots:
+		var is_target: bool = target_id != "" and entry.body.id == target_id
+		entry.dot.set_event_target(is_target)
+		if is_target:
+			_event_target_dot = entry.dot

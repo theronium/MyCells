@@ -15,6 +15,7 @@ var has_moons: bool = false    # 衛星あり
 var unexplored: bool = false   # 未調査（❓を表示。居住状況の淡色とあわせて使う）
 var surveyed: bool = false     # 調査済・未定着（🔍を表示。未調査❓/用途バッジが無い場合のみ）
 var is_trojan: bool = false    # トロヤ群ドット（orbit_map.gdが破線判定を再計算する際に参照）
+var event_target: bool = false # events.gd 進行中イベントのtarget_id対応（パルスするリングで目立たせる）
 
 const WARN := Color(0.867, 0.416, 0.271)
 const MYCO := Color(0.290, 0.671, 0.620)
@@ -37,6 +38,11 @@ func _draw() -> void:
 		draw_circle(Vector2.ZERO, r, dot_color)
 	if selected:
 		draw_arc(Vector2.ZERO, r + 4.0, 0.0, TAU, 32, Color(0.890, 0.635, 0.302), 2.0)
+	if event_target:
+		# 呼吸するように広がる金色リングで、現在の目標天体を選ぶ前から目立たせる
+		# （orbit_map.gd _process()がこのノードを毎フレームqueue_redraw()して駆動する）
+		var pulse: float = 0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * TAU * 0.6)
+		draw_arc(Vector2.ZERO, r + 7.0 + pulse * 3.0, 0.0, TAU, 32, Color(0.890, 0.635, 0.302, 0.3 + 0.4 * pulse), 4.0)
 
 	var font: SystemFont = get_emoji_font()
 
@@ -61,6 +67,12 @@ func _draw() -> void:
 
 func set_selected(value: bool) -> void:
 	selected = value
+	queue_redraw()
+
+func set_event_target(value: bool) -> void:
+	if event_target == value:
+		return
+	event_target = value
 	queue_redraw()
 
 func set_badges(p_purpose: String, p_deficit: bool, p_has_moons: bool, p_unexplored: bool, p_surveyed: bool = false) -> void:

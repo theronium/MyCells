@@ -93,8 +93,16 @@ func _update_swarm_back_link(body: Dictionary) -> void:
 		swarm_back_link.pressed.disconnect(connection.callable)
 	swarm_back_link.pressed.connect(func(): show_body(swarm))
 
+## action_button（調査船・菌の派遣）用。find_active()は種類を問わず1件返すため、
+## 移民船（migrate、_update_habitation_section側が別枠で自前管理）が同じ天体に進行中でも
+## ここでは無視する――菌の派遣と人間の移民は独立した輸送で、どちらかが移動中でも
+## もう片方は送れる（ここで拾ってしまうと「菌の輸送移動中」と誤表示した上、実際には
+## 移民船が動いているだけの状態で菌の派遣ボタンまで押せなくなっていた）。
 func _active_mission_for(id: String):
-	return Missions.find_active(id)
+	for m in Missions.active:
+		if m.target_id == id and m.kind != "migrate":
+			return m
+	return null
 
 ## 金属・レアメタルはEUとは独立した資源（Colonies.monthly_tick()がbody.metal/rare_metalに書き込む）。
 func _update_resources_label(body: Dictionary) -> void:
@@ -502,11 +510,23 @@ func _update_habitation_section(body: Dictionary) -> void:
 	_habitation_stability_label.text = "政情値：%d" % roundi(zone.stability)
 	_habitation_pollution_label.text = "汚染濃度：%d" % roundi(body.get("pollution", 0.0))
 
-	_migrate_button.text = "移民船を送る（%d EU）" % int(Missions.MIGRATE_COST)
-	_migrate_button.disabled = not Habitation.can_migrate(body_id)
+	## action_button（調査船・菌の派遣）と同じ「移動中は押せない」を移民船にも適用する。
+	## 以前はHabitation.can_migrate()（空き容量があるか）だけを見ていたため、居住区に
+	## まだ空きがある間は前の移民船が到着する前に何度でも連続して送れてしまっていた
+	## （_process()のDETAIL_REFRESH_INTERVAL分の表示遅延と組み合わさり、特に連打で顕著）。
+	var migrate_mission = Missions.find_active_by_kind(body_id, "migrate")
+	if migrate_mission != null:
+		_migrate_button.text = "移民船移動中（残り%d日）" % migrate_mission.days_left
+		_migrate_button.disabled = true
+	else:
+		_migrate_button.text = "移民船を送る（%d EU）" % int(Missions.MIGRATE_COST)
+		_migrate_button.disabled = not Habitation.can_migrate(body_id)
 	for connection in _migrate_button.pressed.get_connections():
 		_migrate_button.pressed.disconnect(connection.callable)
-	_migrate_button.pressed.connect(func(): Missions.start_migration(body))
+	_migrate_button.pressed.connect(func():
+		Missions.start_migration(body)
+		refresh()
+	)
 
 ## design/habitation.md「エリア数の算出」。1天体あたり最大20エリア（AREA_COUNT_MAX）を
 ## 横4列・縦可変のグリッドで表示する。各マスは現在の状態（テラスフィア＋施設稼働／
@@ -536,7 +556,7 @@ const FACILITY_GROUP := {
 const FACILITY_GROUP_COLOR := {
 	"human": Color(0.239, 0.455, 0.761),       # 生活系（居住・農場）＝ブルー
 	"infra": Color(0.208, 0.600, 0.318),       # インフラ系（発電・浄化・通信）＝グリーン
-	"governance": Color(0.694, 0.278, 0.549),  # 統治系（議会・安定化）＝マゼンタ
+	"governance": Color(0.694, 0.278, 0.549),  # 統治系（議会・治安機構）＝マゼンタ
 	"special": Color(0.769, 0.416, 0.173),     # 特殊（造船）＝オレンジ
 }
 const AREA_CELL_COLOR := {
@@ -600,7 +620,12 @@ func _update_area_section(body: Dictionary) -> void:
 		_area_cell_badges.append(badge)
 
 	for i in range(zone.areas.size()):
+		_area_cell_buttons[i].visible = true
 		_style_area_cell(_area_cell_buttons[i], _area_cell_badges[i], body_id, i)
+	# セルは使い回すため縮まない（真上のwhile参照）。エリア数の多い天体を見た後に少ない
+	# 天体へ切り替えると、余ったセルが前の天体の枠のまま表示され続けてしまうので隠す。
+	for i in range(zone.areas.size(), _area_cell_buttons.size()):
+		_area_cell_buttons[i].visible = false
 
 ## ボタンは初回しか生成しない（クラスタ上部の注記参照）ため、天体を切り替えても
 ## 同じセルが再利用される。押下時の呼び出し先を毎回「今表示中のbody_id」に
@@ -676,6 +701,13 @@ func _open_area_popup(body_id: String, area_index: int) -> void:
 			_open_area_popup(body_id, area_index)
 		)
 		area_popup_action_slot.add_child(geo_btn)
+		if geo_btn.disabled:
+			var reason: String = _geodesic_disabled_reason(body_id)
+			if reason != "":
+				var reason_label := Label.new()
+				reason_label.text = reason
+				reason_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+				area_popup_action_slot.add_child(reason_label)
 	elif area.facility == "":
 		# 未建設の施設が多いため、エリアグリッドと同じ色付き円＋アイコンを一覧の各行にも
 		# 付けて見分けやすくする（FACILITY_ICON・FACILITY_GROUP_COLORを流用）。
@@ -700,6 +732,20 @@ func _open_area_popup(body_id: String, area_index: int) -> void:
 
 	area_popup.reset_size()
 	area_popup.popup_centered()
+
+## ジオデシックドームのリンクが無効な理由を1行で示す。Habitation.can_build_geodesic_at()の
+## 各判定条件を上から順になぞって最初に引っかかったものを返す。これが無いと「クリックしても
+## 反応が無い」だけになり、特に「テラフォーミング（atmosphere_type）が終わっているのに
+## 建てられない」という混乱の元になっていた──ジオデシックドームは菌のテラフォーミングとは
+## 独立に、研究ツリー側（重力順応技術→ジオデシックドーム）の解放が必要なため。
+func _geodesic_disabled_reason(body_id: String) -> String:
+	if not Bodies.find_body(body_id).get("explored", false):
+		return "（未調査）"
+	if Research.level_of("geodesic_dome") <= 0:
+		return "（要：技術ツリーで「ジオデシックドーム」を研究）"
+	if Economy.total_eu < Habitation.GEODESIC_COST:
+		return "（EU不足）"
+	return ""
 
 func _clear_container(container: VBoxContainer) -> void:
 	for child in container.get_children():

@@ -47,51 +47,59 @@ grow_vertical = 2
 mouse_filter = 2
 
 [node name="HUD" type="PanelContainer" parent="VBoxRoot"]
-custom_minimum_size = Vector2(0, 48)
 layout_mode = 2
 
-[node name="HBox" type="HBoxContainer" parent="VBoxRoot/HUD"]
+[node name="VBox" type="VBoxContainer" parent="VBoxRoot/HUD"]
+layout_mode = 2
+
+[node name="HBox" type="HBoxContainer" parent="VBoxRoot/HUD/VBox"]
 layout_mode = 2
 theme_override_constants/separation = 16
 
-[node name="HUDLabel" type="Label" parent="VBoxRoot/HUD/HBox"]
+[node name="HUDLabel" type="Label" parent="VBoxRoot/HUD/VBox/HBox"]
 layout_mode = 2
 text = "MyCells（Godot実験）"
 vertical_alignment = 1
 
-[node name="ObjectiveLabel" type="Label" parent="VBoxRoot/HUD/HBox"]
-layout_mode = 2
-visible = false
-text = ""
-vertical_alignment = 1
-theme_override_colors/font_color = Color(0.890, 0.635, 0.302, 1)
-
-[node name="Spacer" type="Control" parent="VBoxRoot/HUD/HBox"]
+[node name="Spacer" type="Control" parent="VBoxRoot/HUD/VBox/HBox"]
 layout_mode = 2
 size_flags_horizontal = 3
 
-[node name="EuLabel" type="Label" parent="VBoxRoot/HUD/HBox"]
+[node name="EuLabel" type="Label" parent="VBoxRoot/HUD/VBox/HBox"]
 layout_mode = 2
-text = "EU: 0"
+text = "⚡ EU: 0"
 vertical_alignment = 1
 
-[node name="MetalLabel" type="Label" parent="VBoxRoot/HUD/HBox"]
+[node name="MetalLabel" type="Label" parent="VBoxRoot/HUD/VBox/HBox"]
 layout_mode = 2
-text = "金属: 0"
+text = "⛏️ 金属: 0"
 vertical_alignment = 1
 
-[node name="RareMetalLabel" type="Label" parent="VBoxRoot/HUD/HBox"]
+[node name="RareMetalLabel" type="Label" parent="VBoxRoot/HUD/VBox/HBox"]
 layout_mode = 2
-text = "レア: 0"
+text = "💎 レア: 0"
 vertical_alignment = 1
 
-[node name="MonthLabel" type="Label" parent="VBoxRoot/HUD/HBox"]
+[node name="MonthLabel" type="Label" parent="VBoxRoot/HUD/VBox/HBox"]
 layout_mode = 2
 text = "第0月"
 vertical_alignment = 1
 
-[node name="SpeedOption" type="OptionButton" parent="VBoxRoot/HUD/HBox"]
+[node name="SpeedHintLabel" type="Label" parent="VBoxRoot/HUD/VBox/HBox"]
 layout_mode = 2
+visible = false
+text = "⏩ ここで速度を上げられます"
+vertical_alignment = 1
+theme_override_colors/font_color = Color(0.890, 0.635, 0.302, 1)
+
+[node name="SpeedOption" type="OptionButton" parent="VBoxRoot/HUD/VBox/HBox"]
+layout_mode = 2
+
+[node name="ObjectiveLabel" type="Label" parent="VBoxRoot/HUD/VBox"]
+layout_mode = 2
+visible = false
+text = ""
+theme_override_colors/font_color = Color(0.890, 0.635, 0.302, 1)
 
 [node name="MenuBar" type="PanelContainer" parent="VBoxRoot"]
 custom_minimum_size = Vector2(0, 40)
@@ -168,6 +176,7 @@ script = ExtResource("3")
 orbit_map_path = NodePath("../OrbitMap")
 
 [node name="DetailPanel" type="PanelContainer" parent="."]
+visible = false
 layout_mode = 1
 anchor_left = 1.0
 anchor_top = 0.0

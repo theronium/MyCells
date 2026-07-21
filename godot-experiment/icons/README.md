@@ -9,13 +9,16 @@
 | ファイル | 元アイコン名（Material Symbols） |
 |---|---|
 | facility_habitat.svg | home（塗りつぶし） |
-| facility_farm.svg | agriculture（塗りつぶし、トラクター） |
+| facility_farm.svg | psychiatry（塗りつぶし） |
 | facility_power_plant.svg | bolt（塗りつぶし） |
-| facility_purifier.svg | filter_alt（塗りつぶし） |
-| facility_stabilizer.svg | shield（塗りつぶし） |
+| facility_purifier.svg | compost（塗りつぶし） |
+| facility_stabilizer.svg | security（塗りつぶし。施設名も「安定化施設」→「治安機構」に変更） |
 | facility_comm_relay.svg | cell_tower（塗りつぶし） |
 | facility_shipyard.svg | anchor（塗りつぶし） |
 | facility_parliament.svg | account_balance（塗りつぶし、議事堂） |
+
+農場・浄化施設・安定化施設は当初agriculture/filter_alt/shieldを使っていたが、実機レビューで
+psychiatry/compost/securityに差し替え済み（旧選定は`git log`参照）。
 
 取得元：`https://cdn.jsdelivr.net/npm/@material-symbols/svg-400@{version}/outlined/{name}-fill.svg`
 （`@material-symbols/svg-400`はGoogleのMaterial Symbolsを個別SVGとして再配布するnpm

@@ -464,6 +464,7 @@ func show_help() -> void:
 	content.add_child(HSeparator.new())
 
 	_add_label("その他のバッジ")
+	_add_label("パルスする金色のリング＝現在の目標（イベント）の対象天体", true)
 	_add_label("❓＝未調査（組成・環境が不明。調査船を送ると判明する）", true)
 	_add_label("右上の細いリング＝衛星を持つ天体（詳細パネルから衛星ビューへ移動できる）", true)
 	_add_label("左下の赤い点＝EU収支が赤字（用途・居住状況とは独立した表示）", true)

@@ -2,15 +2,19 @@ extends Control
 
 @onready var orbit_map: Node2D = $VBoxRoot/Stage/OrbitMap
 @onready var detail_panel: PanelContainer = $DetailPanel
-@onready var month_label: Label = $VBoxRoot/HUD/HBox/MonthLabel
-@onready var objective_label: Label = $VBoxRoot/HUD/HBox/ObjectiveLabel
-@onready var eu_label: Label = $VBoxRoot/HUD/HBox/EuLabel
-@onready var metal_label: Label = $VBoxRoot/HUD/HBox/MetalLabel
-@onready var rare_metal_label: Label = $VBoxRoot/HUD/HBox/RareMetalLabel
+@onready var month_label: Label = $VBoxRoot/HUD/VBox/HBox/MonthLabel
+## 目標イベント文言は長くなりうる（例：「金星テラフォーミング：菌を送り込む」）ため、
+## HBoxの他要素と横に並べるとSpeedOptionが画面外へ押し出されてしまっていた。HUD/VBoxで
+## 縦に段を分け、ObjectiveLabelだけ独立した行にすることで幅の取り合いを避けている。
+@onready var objective_label: Label = $VBoxRoot/HUD/VBox/ObjectiveLabel
+@onready var eu_label: Label = $VBoxRoot/HUD/VBox/HBox/EuLabel
+@onready var metal_label: Label = $VBoxRoot/HUD/VBox/HBox/MetalLabel
+@onready var rare_metal_label: Label = $VBoxRoot/HUD/VBox/HBox/RareMetalLabel
 @onready var overlay = $Overlay
 @onready var event_panel = $EventPanel
 
-@onready var _speed_option: OptionButton = $VBoxRoot/HUD/HBox/SpeedOption
+@onready var _speed_option: OptionButton = $VBoxRoot/HUD/VBox/HBox/SpeedOption
+@onready var _speed_hint_label: Label = $VBoxRoot/HUD/VBox/HBox/SpeedHintLabel
 
 ## 1000/5000はデバッグ用の高速倍率。orbit_map.gd「高速倍率では1フレームで複数日経過
 ## しうるため、取りこぼさないよう1日ずつ処理する」の通り日次処理自体は正確だが、
@@ -37,6 +41,13 @@ var _pending_dispatch_body: Dictionary = {}
 const DETAIL_REFRESH_INTERVAL := 0.3
 var _detail_refresh_timer := 0.0
 
+## ミッション進行中は待つだけの時間が発生するため、速度倍率を上げられることに
+## 気付かないまま(x1で)ずっと待っている可能性がある。一度も速度を変えたことが
+## 無ければ、進行中ミッションがある間だけ右上の速度セレクタを光らせて誘導する
+## （1度でも変えれば以後のセッションでは出さない）。
+var _speed_hint_dismissed := false
+var _speed_glow_tween: Tween
+
 func _ready() -> void:
 	for link in [_tech_button, _species_button, _survey_button, _economy_button, _events_button,
 			_save_button, _load_button, _help_button, _back_button]:
@@ -45,7 +56,9 @@ func _ready() -> void:
 	orbit_map.body_selected.connect(_on_body_selected)
 	orbit_map.date_changed.connect(_on_date_changed)
 	orbit_map.view_changed.connect(_on_view_changed)
-	orbit_map.select_first()
+	# 起動直後は何も選択しない（orbit_map.gd show_system_view()参照）。detail_panelは
+	# tscn側の初期文言「天体を選択してください」のまま出しておけばよいので、ここで
+	# select_first()を呼んで強制選択させる必要はない。
 
 	_seed_initial_colonies()
 	_seed_initial_habitation()
@@ -54,6 +67,9 @@ func _ready() -> void:
 		_speed_option.add_item("x%d" % int(SPEED_OPTIONS[i]), i)
 	_speed_option.select(0)
 	_speed_option.item_selected.connect(_on_speed_selected)
+
+	Missions.missions_changed.connect(_update_speed_hint)
+	_update_speed_hint()
 
 	_tech_button.pressed.connect(overlay.show_tech_tree)
 	_species_button.pressed.connect(overlay.show_species)
@@ -128,11 +144,11 @@ func _process(delta: float) -> void:
 		detail_panel.refresh()
 
 func _on_eu_changed(total: float) -> void:
-	eu_label.text = "EU: %d" % int(total)
+	eu_label.text = "⚡ EU: %d" % int(total)
 
 func _on_resources_changed(total_metal: float, total_rare_metal: float) -> void:
-	metal_label.text = "金属: %d" % int(total_metal)
-	rare_metal_label.text = "レア: %d" % int(total_rare_metal)
+	metal_label.text = "⛏️ 金属: %d" % int(total_metal)
+	rare_metal_label.text = "💎 レア: %d" % int(total_rare_metal)
 
 func _update_objective_label() -> void:
 	var text: String = Events.current_objective_text()
@@ -159,6 +175,28 @@ func _on_request_moon_view(planet_id: String) -> void:
 
 func _on_speed_selected(index: int) -> void:
 	orbit_map.set_speed_multiplier(SPEED_OPTIONS[index])
+	if index > 0:
+		_dismiss_speed_hint()
+
+func _update_speed_hint() -> void:
+	var should_show: bool = not _speed_hint_dismissed and not Missions.active.is_empty()
+	if should_show == _speed_hint_label.visible:
+		return
+	_speed_hint_label.visible = should_show
+	if should_show:
+		_speed_glow_tween = create_tween().set_loops()
+		_speed_glow_tween.tween_property(_speed_option, "modulate", Color(0.890, 0.635, 0.302, 1), 0.6)
+		_speed_glow_tween.tween_property(_speed_option, "modulate", Color(1, 1, 1, 1), 0.6)
+	else:
+		if _speed_glow_tween:
+			_speed_glow_tween.kill()
+		_speed_option.modulate = Color(1, 1, 1, 1)
+
+func _dismiss_speed_hint() -> void:
+	if _speed_hint_dismissed:
+		return
+	_speed_hint_dismissed = true
+	_update_speed_hint()
 
 func _on_request_survey(body: Dictionary) -> void:
 	if Missions.start_survey(body):

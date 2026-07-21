@@ -1,12 +1,19 @@
 extends Node
 
 ## TODO.md「イベント実装（ウィンドウ表示）」のうち、まず条件達成型をチュートリアル用の
-## 一本道チェーンとして実装したもの。events.mdの突発型・条件達成後突発型はまだ含まない
+## チェーンとして実装したもの。events.mdの突発型・条件達成後突発型はまだ含まない
 ## （将来、CHAINとは別のプールとして追加する想定）。
 ##
 ## 各イベントは {id, title, body, requires, check} を持つ。requires=""は開始条件なし
 ## （自動開始）、それ以外は指定idのイベントが完了済みであることが開始条件になる。
 ## checkはCallable（引数無し・bool返し）で、現在の達成条件を毎回評価する。
+##
+## 完全な一本道ではなく、同じrequiresを共有する分岐を許容する（例：mars_06は
+## mars_05と同じrequiresのvenus_07とは独立に、プレイヤー操作を待たず自動収束する）。
+## _active_id（HUD等が表示する「今の目標」）は分岐が複数同時に成立可能な間、CHAIN内で
+## 先に出てくる方だけが選ばれる（_try_start_next()参照）。プレイヤー操作を必要としない
+## 背景イベント（mars_06等）は、プレイヤー操作が必要な分岐（venus_07等）より後ろに置くことで
+## 「今すぐ何をすればいいか」の表示を占有しないようにする。
 
 signal event_started(event: Dictionary)
 signal event_completed(event_id: String)
@@ -72,18 +79,15 @@ static var CHAIN := [
 			return "photo" in keys and "spore" in keys and "armor" in keys and "metabolism" in keys,
 	},
 	{
-		"id": "mars_06_terraform_complete",
-		"title": "火星テラフォーミング：完了",
-		"body": "火星が地球型大気になりました。",
-		"requires": "mars_05_dispatch", "target_id": "mars",
-		"check": func() -> bool:
-			return Bodies.find_body("mars").get("atmosphere_type", "") == "earth_like",
-	},
-	{
 		"id": "venus_07_metabolism_dispatch",
 		"title": "金星テラフォーミング：菌を送り込む",
-		"body": "火星の次は金星（高温・高圧・強酸性の3軸フル環境）です。金星を選び、「増援を送る」で【必須】光合成株・代謝株・胞子株の3つを送ってください（適合率で見ると低く出ますが問題ありません）。既に定着している耐久株と合わせて胞子＋耐久＋代謝が揃うことで、高温・高圧・酸性への適応が始まります──胞子株が欠けると適応が一切始まらず、大気産生種・硫黄代謝種はどれだけ待っても発現しません。",
-		"requires": "mars_06_terraform_complete", "target_id": "venus",
+		## requiresはmars_06_terraform_complete（火星の大気収束＝プレイヤー操作不要で
+		## 完了まで100+ヶ月かかりうる）ではなく、あえてmars_05_dispatch（火星に菌を
+		## 送り終えた時点）にしている。火星の完了待ちで金星の着手までブロックすると、
+		## 待機中プレイヤーがその間ずっと何もできない無駄な待ち時間になっていた
+		## （火星は以後CHAIN後方のmars_06として、プレイヤー操作を挟まず背景で自動完了する）。
+		"body": "火星の次は金星（高温・高圧・強酸性の3軸フル環境）です。金星を選び、「増援を送る」で【必須】光合成株・代謝株・胞子株の3つを送ってください（適合率で見ると低く出ますが問題ありません）。既に定着している耐久株と合わせて胞子＋耐久＋代謝が揃うことで、高温・高圧・酸性への適応が始まります──胞子株が欠けると適応が一切始まらず、大気産生種・硫黄代謝種はどれだけ待っても発現しません。火星の大気収束は菌を送り終えていれば背景で並行して進むので、待たずに着手できます。",
+		"requires": "mars_05_dispatch", "target_id": "venus",
 		"check": func() -> bool:
 			var keys: Array = []
 			for entry in Colonies.get_colony("venus").get("species", []):
@@ -103,11 +107,74 @@ static var CHAIN := [
 	},
 	{
 		"id": "venus_09_terraform_complete",
-		"title": "金星テラフォーミング：完了",
-		"body": "気温・気圧・酸性が地球圏水準に収束し、金星が地球型大気になりました。",
+		"title": "金星テラフォーミング：大気収束を待つ",
+		## mars_06_terraform_complete同様、「完了」ではなく「待つ」にしている理由は
+		## そちらのコメント参照（進行中の間もこのtitleがそのまま表示されるため）。
+		"body": "大気産生種・硫黄代謝種の働きで、気温・気圧・酸性が少しずつ地球圏水準へ収束していきます。完了まで、時間経過（速度倍率を上げると早く進みます）で待ちましょう。",
 		"requires": "venus_08_species_emerged", "target_id": "venus",
 		"check": func() -> bool:
 			return Bodies.find_body("venus").get("atmosphere_type", "") == "earth_like",
+	},
+	{
+		"id": "mars_10_migration_tech",
+		"title": "火星移民：技術開発",
+		## requiresはmars_05_dispatch（venus_07・mars_06と同じ分岐点）にする。ジオデシックドームは
+		## 天体の大気組成（atmosphere_type）とは無関係に、天体が調査済みでありさえすれば建設できる
+		## （habitation.gd can_build_geodesic_at参照）ため、火星のテラフォーミング完了（mars_06）や
+		## 金星編（venus_07〜09）の完了を待たせる必然性が無い。venus_07のコメントと同じ理由で、
+		## 完了までに時間のかかる他分岐の待機中もプレイヤーが手を動かせるようにする。
+		##
+		## CHAIN内の配置はvenus_09の後・mars_06（プレイヤー操作不要の背景イベント）の前にする。
+		## _try_start_next()は配列先頭から見て最初に条件を満たした未完了イベントを_active_idに
+		## 選ぶため、この配置により①金星編が最優先で表示され、②金星編完了後は火星移民編が
+		## 表示され、③mars_06はどちらの操作も要らない背景イベントとして最後に回る。
+		## ただしcheck_progress()はCHAIN全体を毎月スキャンするため（ファイル冒頭コメント参照）、
+		## _active_idが金星編を指している間にプレイヤーが先んじて火星移民の技術開発を終えていれば、
+		## 表示を待たずに静かに達成扱いになる（mars_06と同じ挙動）。
+		"body": "火星への人類移民には3つの技術が必要です。技術ツリーを開き、重力順応技術・ジオデシックドーム・移民船建造を開発してください（ジオデシックドームは重力順応技術を先に開発しないと選べません）。",
+		"requires": "mars_05_dispatch", "target_id": "mars",
+		"check": func() -> bool:
+			return Research.level_of("gravity_adaptation") > 0 \
+				and Research.level_of("geodesic_dome") > 0 \
+				and Research.level_of("migrant_ship") > 0,
+	},
+	{
+		"id": "mars_11_build_dome_and_habitat",
+		"title": "火星移民：ドームと居住区を建設",
+		"body": "火星を選び、管理区域欄のエリアグリッドから空きエリアを1つ選んでください。「ジオデシックドームを建設」を実行した後、同じエリアで続けて「居住区を建設」を実行します。",
+		"requires": "mars_10_migration_tech", "target_id": "mars",
+		"check": func() -> bool:
+			for a in Habitation.get_zone("mars").areas:
+				if a.facility == "habitat":
+					return true
+			return false,
+	},
+	{
+		"id": "mars_12_send_migrants",
+		"title": "火星移民：移民船を送る",
+		"body": "居住区の準備が整いました。管理区域欄の「移民船を送る」を実行してください。到着すると火星に人類の人口が発生します。",
+		"requires": "mars_11_build_dome_and_habitat", "target_id": "mars",
+		"check": func() -> bool:
+			return Habitation.get_zone("mars").population > 0.0,
+	},
+	{
+		"id": "mars_06_terraform_complete",
+		"title": "火星テラフォーミング：大気収束を待つ",
+		## この文言はevent_panel.gdの達成ポップアップ（"達成：%s"）でも使い回されるため、
+		## 完了前は「待つ」、達成後は「達成：〜大気収束を待つ」となる。以前はここに
+		## 「火星テラフォーミング：完了」を置いていたが、進行中（未達成）の間もこの
+		## titleがHUDの「目標：」・detail_panel.gdの🎯ヒント・イベント一覧にそのまま
+		## 表示されるため、「まだ終わっていないのに完了と表示される」誤解の原因になっていた
+		## （実際にはBodies.apply_terraform_progress()が月0.6%ずつ軸を収束させ、進捗100%で
+		## atmosphere_typeがearth_likeになった時点で初めてcheck()がtrueになる）。
+		##
+		## requiresはmars_05_dispatchのまま（venus_07と同じ）だが、CHAINの末尾に置くことで
+		## _try_start_next()がvenus_07側を優先して_active_idに選ぶ（ファイル冒頭コメント
+		## 参照）。プレイヤー操作は要らないので、HUDの「今の目標」表示を占有しなくてよい。
+		"body": "定着を維持し続けると、光合成株から大気産生種が発現し、火星の大気組成が少しずつ地球型へ収束していきます──大気産生種が発現するまでは進捗が動きません。時間経過（速度倍率を上げると早く進みます）で待ちましょう。金星の作業と並行して進みます。",
+		"requires": "mars_05_dispatch", "target_id": "mars",
+		"check": func() -> bool:
+			return Bodies.find_body("mars").get("atmosphere_type", "") == "earth_like",
 	},
 ]
 
@@ -145,13 +212,19 @@ func get_active_event() -> Dictionary:
 ## UI表示用：チェーン全体の状態を返す（[{title, state, requires_title}]）。
 ## stateは"完了"/"進行中"/"未開始"。requires_titleは未開始の場合に「何を終えれば
 ## 始まるか」を示すため（空なら前提無し＝順番待ちしているだけ）。
+##
+## "進行中"はevent.id == _active_idではなく、requiresが満たされているかどうかで判定する。
+## 分岐（ファイル冒頭コメント参照）がある場合、_active_idはCHAIN内で先に出てくる方
+## （プレイヤー操作が要る方）にしか付かないため、_active_id一致だけで判定すると
+## 背景で並行進行中の方（mars_06等）が実際には進行中なのに「未開始・要：（既に完了済の
+## イベント）達成」と表示されてしまう（要求は満たしているのに、という誤解の元になる）。
 func chain_status() -> Array:
 	var result: Array = []
 	for event in CHAIN:
 		var state: String
 		if _completed.has(event.id):
 			state = "完了"
-		elif event.id == _active_id:
+		elif event.requires == "" or _completed.has(event.requires):
 			state = "進行中"
 		else:
 			state = "未開始"
@@ -185,6 +258,13 @@ func load_save_state(data: Dictionary) -> void:
 ## 金星へ直接代謝株を送った等）、手前のイベントが未達成のまま残り続け、後ろの状態が
 ## 実際には完了していても永久に気付けなかった（金星テラフォーミングが完了しているのに
 ## イベント一覧に残り続け、火星のイベントへ進まない不具合の原因）。
+##
+## ブロックされている（requires未達 or check()がまだfalse）イベントは、以前はそこで
+## for文全体をbreakしてスキャンを打ち切っていたが、これだとCHAIN内の分岐（ファイル冒頭
+## コメント参照）で、片方が長時間ブロックされている間もう片方が既に完了していても
+## 検出できなかった（例：mars_06が収束待ちの間、先に済んだvenus_07が拾われない）。
+## continueでその項目だけ読み飛ばし、残り全項目を毎回スキャンすることで、分岐を
+## 独立に進行させる。
 func check_progress() -> void:
 	var advanced := false
 	var completed_one := true
@@ -194,14 +274,13 @@ func check_progress() -> void:
 			if _completed.has(event.id):
 				continue
 			if event.requires != "" and not _completed.has(event.requires):
-				break
+				continue
 			if not event.check.call():
-				break
+				continue
 			_completed[event.id] = true
 			event_completed.emit(event.id)
 			completed_one = true
 			advanced = true
-			break
 	if advanced:
 		_try_start_next()
 
