@@ -185,12 +185,12 @@ func _resolve_visible_id(id: String) -> String:
 
 func _update_ships() -> void:
 	var seen_uids: Dictionary = {}
-	var origin_dot: Node2D = _find_dot_for("chronos")
-	if origin_dot == null:
-		return
 	for m in Missions.active:
+		# origin_idはミッションごとに違いうる（habitation.gd「造船所」：目的地に近い
+		# 造船所があればそこが出発地になる）。無い場合（旧セーブ等）は地球圏にフォールバック。
+		var origin_dot: Node2D = _find_dot_for(m.get("origin_id", "chronos"))
 		var dest_dot: Node2D = _find_dot_for(m.target_id)
-		if dest_dot == null:
+		if origin_dot == null or dest_dot == null:
 			continue
 		seen_uids[m.uid] = true
 		var progress: float = clamp(1.0 - float(m.days_left) / float(max(m.total_days, 1)), 0.0, 1.0)

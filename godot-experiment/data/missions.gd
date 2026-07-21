@@ -13,7 +13,7 @@ const SURVEY_COST := 300.0
 const DISPATCH_COST := 800.0  # 1株あたり。複数選択時は選んだ株数に比例する
 const MIGRATE_COST := 4000.0  # 1隻あたり。Research.population_per_ship()ぶんの人口を運ぶ
 
-var active: Array = []  # [{uid, target_id, target_name, kind, species_keys, species_labels, days_left, total_days}]
+var active: Array = []  # [{uid, target_id, target_name, kind, origin_id, species_keys, species_labels, days_left, total_days}]
 var _next_uid: int = 0
 
 ## targetを行き先とする進行中ミッションを1件返す（無ければnull）。
@@ -48,23 +48,37 @@ func reset() -> void:
 
 ## habitation.md「造船所」：地球以外にも造船所を持つ天体があれば、目的地に最も近い
 ## 出発点（軌道月数が近い方）から発艦する。造船所が無ければ常に地球起点（従来通り）。
-func calc_travel_days(target_body: Dictionary) -> int:
+func calc_travel_origin(target_body: Dictionary) -> String:
 	var target_months: float = Bodies.get_orbit_months(target_body)
+	var origin_id: String = "chronos"
 	var origin_months: float = EARTH_ORBIT_MONTHS
-	for months in Habitation.shipyard_orbit_months_list():
-		if abs(months - target_months) < abs(origin_months - target_months):
-			origin_months = months
+	for entry in Habitation.shipyard_bodies():
+		if abs(entry.months - target_months) < abs(origin_months - target_months):
+			origin_months = entry.months
+			origin_id = entry.body_id
+	return origin_id
+
+func _travel_days_from(origin_id: String, target_body: Dictionary) -> int:
+	var target_months: float = Bodies.get_orbit_months(target_body)
+	var origin_months: float = Bodies.get_orbit_months(Bodies.find_body(origin_id))
 	var diff: float = abs(target_months - origin_months)
 	# 短距離ワープドライブ等（Research.travel_time_multiplier()）は軌道差分にのみ効く。
 	# BASE_DAYSは積み込み等の固定オーバーヘッドとして短縮対象に含めない。
 	return int(BASE_DAYS + diff * DAYS_PER_MONTH_DIFF * Research.travel_time_multiplier())
 
+## detail_panel.gdのボタン文言プレビュー用。実際にミッションを開始する際は、出発地と
+## 日数がずれないようcalc_travel_origin()を1回だけ呼んで両方に使う（start_survey等参照）。
+func calc_travel_days(target_body: Dictionary) -> int:
+	return _travel_days_from(calc_travel_origin(target_body), target_body)
+
 func start_survey(body: Dictionary) -> bool:
 	if not Economy.spend(SURVEY_COST):
 		return false
-	var days := calc_travel_days(body)
+	var origin_id := calc_travel_origin(body)
+	var days := _travel_days_from(origin_id, body)
 	active.append({
 		"uid": _next_uid, "target_id": body.id, "target_name": body.name, "kind": "survey",
+		"origin_id": origin_id,
 		"species_keys": [], "species_labels": [], "days_left": days, "total_days": days,
 	})
 	_next_uid += 1
@@ -78,9 +92,11 @@ func start_dispatch(body: Dictionary, species_keys: Array, species_labels: Array
 		return false
 	if not Economy.spend(DISPATCH_COST * species_keys.size()):
 		return false
-	var days := calc_travel_days(body)
+	var origin_id := calc_travel_origin(body)
+	var days := _travel_days_from(origin_id, body)
 	active.append({
 		"uid": _next_uid, "target_id": body.id, "target_name": body.name, "kind": "dispatch",
+		"origin_id": origin_id,
 		"species_keys": species_keys, "species_labels": species_labels,
 		"days_left": days, "total_days": days,
 	})
@@ -105,9 +121,11 @@ func start_migration(body: Dictionary) -> bool:
 	if not Economy.spend(MIGRATE_COST):
 		return false
 	Habitation.remove_population(source_id, amount)
-	var days := calc_travel_days(body)
+	var origin_id := calc_travel_origin(body)
+	var days := _travel_days_from(origin_id, body)
 	active.append({
 		"uid": _next_uid, "target_id": body.id, "target_name": body.name, "kind": "migrate",
+		"origin_id": origin_id,
 		"species_keys": [], "species_labels": [], "days_left": days, "total_days": days,
 	})
 	_next_uid += 1

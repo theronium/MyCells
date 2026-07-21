@@ -177,14 +177,18 @@ func has_terasphere_coverage(body_id: String) -> bool:
 			return true
 	return false
 
-## missions.gd「造船所（近い方から出発）」用：造船所を持つ天体の軌道月数を集める。
-func shipyard_orbit_months_list() -> Array:
+## missions.gd「造船所（近い方から出発）」用：造船所を持つ天体のidと軌道月数を集める。
+## body_idも返すのは、missions.gdが実際にどの天体から出発するかをミッション自身に
+## 記録し、orbit_map.gdの船マーカー描画が地球圏固定ではなく正しい出発地から描けるように
+## するため（以前はcalc_travel_days()が日数計算にだけ造船所を反映し、出発地idは
+## どこにも残らなかったため、見た目は常に地球圏発のまま、という不具合があった）。
+func shipyard_bodies() -> Array:
 	var result: Array = []
 	for body_id in zones.keys():
 		var zone: Dictionary = zones[body_id]
 		for a in zone.areas:
 			if a.facility == "shipyard":
-				result.append(Bodies.get_orbit_months(Bodies.find_body(body_id)))
+				result.append({"body_id": body_id, "months": Bodies.get_orbit_months(Bodies.find_body(body_id))})
 				break
 	return result
 
