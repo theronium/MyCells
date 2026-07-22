@@ -155,6 +155,11 @@ static var CHAIN := [
 		## Missions.MIGRATE_COST(4000EU)/MIGRATE_METAL_COST(300)/MIGRATE_RARE_COST(100)の
 		## 一部。金属・レアは月コロニー以外にほぼ稼ぎ手が無いため、EUより手厚めの割合にした。
 		"reward": {"eu": 1000.0, "metal": 100.0, "rare_metal": 40.0},
+		## 人類として初めての移民成功という節目のため、達成ポップアップ（event_panel.gd
+		## _on_event_completed()）を通常のテキストのみの表示より大きくして絵を添える。
+		## 他のイベントには無い任意フィールド（無ければ通常表示のまま）。
+		"celebration_image": "res://images/moon_migration_touchdown.webp",
+		"celebration_body": "月面基地に、人類として初めての定住者が降り立ちました。地球を仰ぎ見るドームの下で、新しい生活が始まります。",
 	},
 	{
 		"id": "mars_00_fungal_prep",

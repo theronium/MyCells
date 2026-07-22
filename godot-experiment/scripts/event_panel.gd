@@ -8,13 +8,23 @@ extends PanelContainer
 
 @onready var title_label: Label = $Margin/VBox/Header/Title
 @onready var close_button: Button = $Margin/VBox/Header/CloseButton
+@onready var image_rect: TextureRect = $Margin/VBox/Image
 @onready var body_label: Label = $Margin/VBox/Body
 
-var _queue: Array = []  # [{title, body}]
+var _queue: Array = []  # [{title, body, image: Texture2D}]
+
+## 通常時（テキストのみ）とcelebration_image付きイベント達成時とでパネルの大きさを
+## 切り替える。offset_*は中央アンカー(0.5,0.5)からの半幅・半高（main.tscnの初期値と
+## 同じ考え方）。画像はImageノードのcustom_minimum_size(480x384)＋ヘッダー・本文・
+## 余白ぶんの高さが要るため、通常サイズよりだいぶ大きくする。
+const NORMAL_HALF_EXTENT := Vector2(200.0, 90.0)
+const CELEBRATION_HALF_EXTENT := Vector2(280.0, 280.0)
 
 func _ready() -> void:
 	close_button.pressed.connect(_advance)
 	visible = false
+	image_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	image_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	Events.event_started.connect(_on_event_started)
 	Events.event_completed.connect(_on_event_completed)
 	Events.chain_completed.connect(_on_chain_completed)
@@ -54,13 +64,16 @@ func _on_event_started(event: Dictionary) -> void:
 
 func _on_event_completed(event_id: String) -> void:
 	var event: Dictionary = Events.get_event(event_id)
-	_enqueue("達成：%s" % event.get("title", ""), "目標を達成しました。")
+	var image_path: String = event.get("celebration_image", "")
+	var image: Texture2D = load(image_path) if image_path != "" else null
+	var body: String = event.get("celebration_body", "目標を達成しました。")
+	_enqueue("達成：%s" % event.get("title", ""), body, image)
 
 func _on_chain_completed() -> void:
 	_enqueue("チュートリアル完了", "基本操作はここまでです。恒星系マップを自由に探索してみましょう。")
 
-func _enqueue(title: String, body: String) -> void:
-	_queue.append({"title": title, "body": body})
+func _enqueue(title: String, body: String, image: Texture2D = null) -> void:
+	_queue.append({"title": title, "body": body, "image": image})
 	if not visible:
 		_show_front()
 
@@ -75,4 +88,12 @@ func _advance() -> void:
 func _show_front() -> void:
 	title_label.text = _queue[0].title
 	body_label.text = _queue[0].body
+	var image: Texture2D = _queue[0].get("image")
+	image_rect.visible = image != null
+	image_rect.texture = image
+	var half_extent: Vector2 = CELEBRATION_HALF_EXTENT if image != null else NORMAL_HALF_EXTENT
+	offset_left = -half_extent.x
+	offset_top = -half_extent.y
+	offset_right = half_extent.x
+	offset_bottom = half_extent.y
 	visible = true

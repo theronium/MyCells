@@ -142,6 +142,10 @@ text = "ロード"
 layout_mode = 2
 text = "❓ HELP"
 
+[node name="CreditsButton" type="LinkButton" parent="VBoxRoot/MenuBar/MenuHBox"]
+layout_mode = 2
+text = "📜 クレジット"
+
 [node name="ViewSpacer" type="Control" parent="VBoxRoot/MenuBar/MenuHBox"]
 layout_mode = 2
 size_flags_horizontal = 3
@@ -439,15 +443,30 @@ theme_override_font_sizes/font_size = 18
 layout_mode = 2
 text = "✕"
 
-[node name="Desc" type="Label" parent="Overlay/TechDetailPopup/Margin/VBox"]
+[node name="ScrollContent" type="ScrollContainer" parent="Overlay/TechDetailPopup/Margin/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="ScrollVBox" type="VBoxContainer" parent="Overlay/TechDetailPopup/Margin/VBox/ScrollContent"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="Image" type="TextureRect" parent="Overlay/TechDetailPopup/Margin/VBox/ScrollContent/ScrollVBox"]
+custom_minimum_size = Vector2(380, 253)
+layout_mode = 2
+visible = false
+
+[node name="Desc" type="Label" parent="Overlay/TechDetailPopup/Margin/VBox/ScrollContent/ScrollVBox"]
 custom_minimum_size = Vector2(380, 0)
 layout_mode = 2
 autowrap_mode = 3
 
-[node name="Status" type="Label" parent="Overlay/TechDetailPopup/Margin/VBox"]
+[node name="Status" type="Label" parent="Overlay/TechDetailPopup/Margin/VBox/ScrollContent/ScrollVBox"]
 layout_mode = 2
 
-[node name="ActionSlot" type="VBoxContainer" parent="Overlay/TechDetailPopup/Margin/VBox"]
+[node name="ActionSlot" type="VBoxContainer" parent="Overlay/TechDetailPopup/Margin/VBox/ScrollContent/ScrollVBox"]
 layout_mode = 2
 theme_override_constants/separation = 6
 
@@ -490,6 +509,12 @@ theme_override_font_sizes/font_size = 16
 [node name="CloseButton" type="Button" parent="EventPanel/Margin/VBox/Header"]
 layout_mode = 2
 text = "✕"
+
+[node name="Image" type="TextureRect" parent="EventPanel/Margin/VBox"]
+custom_minimum_size = Vector2(480, 384)
+layout_mode = 2
+size_flags_horizontal = 4
+visible = false
 
 [node name="Body" type="Label" parent="EventPanel/Margin/VBox"]
 layout_mode = 2

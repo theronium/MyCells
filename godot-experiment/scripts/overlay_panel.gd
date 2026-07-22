@@ -18,9 +18,12 @@ signal new_game_requested()
 @onready var tech_detail_popup: PopupPanel = $TechDetailPopup
 @onready var tech_detail_title: Label = $TechDetailPopup/Margin/VBox/Header/Title
 @onready var tech_detail_close: Button = $TechDetailPopup/Margin/VBox/Header/CloseButton
-@onready var tech_detail_desc: Label = $TechDetailPopup/Margin/VBox/Desc
-@onready var tech_detail_status: Label = $TechDetailPopup/Margin/VBox/Status
-@onready var tech_detail_action_slot: VBoxContainer = $TechDetailPopup/Margin/VBox/ActionSlot
+@onready var tech_detail_scroll: ScrollContainer = $TechDetailPopup/Margin/VBox/ScrollContent
+@onready var tech_detail_scroll_vbox: VBoxContainer = $TechDetailPopup/Margin/VBox/ScrollContent/ScrollVBox
+@onready var tech_detail_image: TextureRect = $TechDetailPopup/Margin/VBox/ScrollContent/ScrollVBox/Image
+@onready var tech_detail_desc: Label = $TechDetailPopup/Margin/VBox/ScrollContent/ScrollVBox/Desc
+@onready var tech_detail_status: Label = $TechDetailPopup/Margin/VBox/ScrollContent/ScrollVBox/Status
+@onready var tech_detail_action_slot: VBoxContainer = $TechDetailPopup/Margin/VBox/ScrollContent/ScrollVBox/ActionSlot
 
 ## 技術ツリーの空白部分を左ドラッグした際、GraphEdit標準の矩形選択ではなく
 ## パン（表示位置の移動）にするための状態（_on_tech_graph_gui_input参照）。
@@ -39,6 +42,8 @@ func _ready() -> void:
 	## 長い説明で縦にはみ出す（逆に短い説明では無駄に余白が残る）。wrap_controlsで内容量に
 	## 合わせて都度サイズを合わせ直す。
 	tech_detail_popup.wrap_controls = true
+	tech_detail_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tech_detail_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	## GraphEditは既に選択済みのノードを再クリックしてもnode_selectedを再発火しない
 	## （選択状態が変化しないため）。詳細ポップアップを閉じても選択状態はそのまま残るので、
 	## 同じノードをもう一度クリックしても2回目以降は詳細が開けなくなる不具合があった。
@@ -441,6 +446,9 @@ func _show_tech_detail(tech_id: String) -> void:
 	var max_lv: int = Research.max_level(tech_id)
 
 	tech_detail_title.text = tech.name
+	var image_path: String = tech.get("image", "")
+	tech_detail_image.visible = image_path != ""
+	tech_detail_image.texture = load(image_path) if image_path != "" else null
 	tech_detail_desc.text = tech.desc
 	tech_detail_status.text = _tech_status_text(tech_id, lv, max_lv)
 
@@ -475,9 +483,17 @@ func _show_tech_detail(tech_id: String) -> void:
 		locked_label.text = "（未アンロック：前提技術が必要）"
 		tech_detail_action_slot.add_child(locked_label)
 
-	## wrap_controlsは内容が縮んでも直前のサイズを引きずることがあるため、reset_size()で
-	## 今回の内容ぶんに毎回作り直す（縦幅が伸びたままの技術の後で短い説明の技術を開いても
-	## 余白だらけにならないように）。
+	## ScrollContainerは既定では中身の高さを自分の最小サイズに伝えない（スクロールで
+	## 中身が親より大きくなれること自体が目的のため）。wrap_controls+reset_size()だけに
+	## 任せるとScrollContent（Image/Desc/Status/ActionSlotをまとめた領域）の高さが
+	## 常に0扱いになり、ヘッダーしか表示されなくなる不具合があった（実機レビューで発覚）。
+	## そのため中身（ScrollVBox）の自然な高さを都度測り、画面の85%を超えない範囲で
+	## ScrollContentのcustom_minimum_size.yに明示的に反映してからreset_size()する。
+	## 超えた分だけがScrollContent内でスクロール表示になり、短い説明の技術は今まで通り
+	## 余白の無いコンパクト表示のままになる。
+	var natural_content_height: float = tech_detail_scroll_vbox.get_combined_minimum_size().y
+	var max_scroll_height: float = get_viewport_rect().size.y * 0.85 - 100.0  # ヘッダー・余白ぶんを差し引いた概算
+	tech_detail_scroll.custom_minimum_size.y = min(natural_content_height, max_scroll_height)
 	tech_detail_popup.reset_size()
 	tech_detail_popup.popup_centered()
 
@@ -541,6 +557,32 @@ func show_help() -> void:
 			strain.energy_level, strain.growth_level, strain.metal_level, strain.rare_metal_level,
 		])
 	_add_label("進化種・産出係数の詳細は「菌種一覧」メニューでも確認できます。", true)
+
+	visible = true
+
+## メニューバーの「クレジット」から開く。外部素材のライセンス表記とAI生成画像の使用開示を
+## まとめる。game-icons.net（CC BY 3.0）の環境軸アイコンは現在ゲーム内で未使用
+## （icons/README.md「環境軸アイコン」参照）のため、実際に表示していないものは載せていない
+## ――再度使うことになったらicons/README.mdの一覧をここに移す。
+func show_credits() -> void:
+	header_title.text = "📜 クレジット・ライセンス情報"
+	_clear_content()
+
+	_add_label("アイコンフォント")
+	_add_label(
+		"施設バッジ・軌道図の天体アイコン・衛星ビューリンクのアイコンには、Googleの" +
+		"Material Symbols（Apache License 2.0）から必要なグリフだけを抜き出したフォントを" +
+		"使用しています。",
+		true
+	)
+	content.add_child(HSeparator.new())
+
+	_add_label("画像素材")
+	_add_label(
+		"技術ツリー「コスモシェル」の解説画像、および月移民達成時の演出画像は、ChatGPT" +
+		"（OpenAI）で生成した画像を使用しています。",
+		true
+	)
 
 	visible = true
 

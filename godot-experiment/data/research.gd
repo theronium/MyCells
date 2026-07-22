@@ -69,6 +69,9 @@ const TECH := {
 		"levels": [
 			{"cost": 60000.0, "dev_days": 90},
 		],
+		## メガストラクチャー級という規模感を伝えるイメージ（overlay_panel.gd
+		## _show_tech_detail()）。他の技術には無い任意フィールド（無ければ通常表示のまま）。
+		"image": "res://images/cosmo_shell.webp",
 	},
 	"migrant_ship": {
 		"id": "migrant_ship", "name": "移民船建造", "branch": "migration",
