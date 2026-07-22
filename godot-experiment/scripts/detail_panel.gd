@@ -196,6 +196,22 @@ func _update_action_button(body: Dictionary) -> void:
 	## （overlay_panel.gd _update_dispatch_confirm()と同じ理由）。
 	var can_afford_survey: bool = Economy.can_afford(Missions.SURVEY_COST, Missions.SURVEY_METAL_COST, Missions.SURVEY_RARE_COST)
 	if Bodies.is_swarm(body.id):
+		## トロヤ群等は調査のたびに新規発見するため、調査ボタンの位置がちょうど押しやすく
+		## 「発見済みだがまだ菌を送っていない天体」を放置したまま次々調査してしまいがち
+		## （実プレイで指摘）。未定着の発見天体が残っている間は調査を止め、どの天体に
+		## 送ればよいか明示する。一覧側は🔍バッジ（_update_discovered_row参照）で
+		## 同じ状態を示す。
+		var uncolonized: Dictionary = {}
+		for d in body.get("discovered", []):
+			if _discovered_row_kind(d) == "dispatch":
+				uncolonized = d
+				break
+		if not uncolonized.is_empty():
+			action_button.text = "先に%sへ菌を送ってください（未定着の発見天体があります）" % uncolonized.name
+			action_button.disabled = true
+			action_button.visible = true
+			_bind_action(request_survey)
+			return
 		action_button.text = "発｜調査船を送る・新規発見（%s・%d日）" % [
 			survey_cost, Missions.calc_travel_days(body)
 		]
@@ -885,6 +901,17 @@ func _update_moon_view_button(body: Dictionary) -> void:
 		moon_view_link.pressed.disconnect(connection.callable)
 	moon_view_link.pressed.connect(func(): request_moon_view.emit(planet_id))
 
+	## イベントの目標天体が自分の衛星（衛星ビューに入らないと選べない）だと、惑星側の
+	## 詳細パネルだけを見ていては目標を見失う（orbit_map.gd _refresh_event_target_marker()の
+	## 太陽系マップ版と同じ問題の詳細パネル版）。衛星ビューリンクをplanet_dot.gd
+	## event_targetと同じ金色パルスで光らせ、「この先に用がある」ことを示す。
+	var target_id: String = Events.get_active_event().get("target_id", "")
+	var target_is_my_moon: bool = target_id != "" and Bodies.find_body(target_id).get("host_id", "") == planet_id
+	moon_view_icon.set_pulsing(target_is_my_moon)
+	moon_view_link.add_theme_color_override(
+		"font_color", UiStyle.LINK_HOVER_COLOR if target_is_my_moon else UiStyle.LINK_COLOR
+	)
+
 ## discovered_list（群の発見リスト）を描画する。_update_moon_view_button()と同じ理由で、
 ## 行（ボタン含む）は初回だけ作り、以降は中身の更新のみにして定期refresh()によるクリック
 ## 取りこぼしを防ぐ。行の種別（移動中/増援/調査/派遣）が変わった時だけ末尾ウィジェットを
@@ -943,10 +970,15 @@ func _update_discovered_row(item: Dictionary) -> void:
 		entry.view.pressed.disconnect(connection.callable)
 	entry.view.pressed.connect(func(): show_body(item))
 
-	var comp_text: String = Bodies.composition_text(item.get("composition", ""))
-	entry.label.text = "%s -- %s" % [item.name, comp_text] if comp_text != "" else item.name
-
 	var kind: String = _discovered_row_kind(item)
+	var comp_text: String = Bodies.composition_text(item.get("composition", ""))
+	var name_text: String = "%s -- %s" % [item.name, comp_text] if comp_text != "" else item.name
+	## 未定着の発見天体（kind=="dispatch"）を一覧上で見分けやすくする（🔍はorbit_map.gd
+	## planet_dot.gdの「調査済・未定着」バッジと同じ絵文字）。トロヤ群の調査ボタンを
+	## 未定着天体がある間は無効化する仕様（_update_action_button()参照）と合わせて、
+	## 「送り忘れている天体がある」ことに気付きやすくする狙い。
+	entry.label.text = "%s %s" % [Bodies.SURVEYED_EMOJI, name_text] if kind == "dispatch" else name_text
+
 	if entry.kind != kind:
 		if entry.trailing != null:
 			entry.trailing.queue_free()

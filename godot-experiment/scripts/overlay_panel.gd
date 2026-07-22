@@ -118,25 +118,40 @@ func show_economy() -> void:
 	var production: float = Economy.monthly_income()
 	var upkeep: float = Habitation.total_upkeep()
 	var net: float = Economy.net_monthly_eu()
-	_add_label("総EU：%d" % int(Economy.total_eu))
+	_add_label("⚡ 総EU：%d" % int(Economy.total_eu))
 	_add_label("月次収支：%s%d/月（産出%d − 維持費%d）" % [
 		"+" if net >= 0 else "", int(net), int(production), int(upkeep)
 	])
-	_add_label("金属：%d（%s%d/月）" % [
+	_add_label("⛏️ 金属：%d（%s%d/月）" % [
 		int(Economy.total_metal), "+" if Economy.monthly_metal_income() >= 0 else "", int(Economy.monthly_metal_income())
 	])
-	_add_label("レアメタル：%d（%s%d/月）" % [
+	_add_label("💎 レアメタル：%d（%s%d/月）" % [
 		int(Economy.total_rare_metal), "+" if Economy.monthly_rare_metal_income() >= 0 else "", int(Economy.monthly_rare_metal_income())
 	])
 	content.add_child(HSeparator.new())
 	for body in Bodies.all_bodies():
-		if body.eu == null:
+		var eu = body.get("eu")
+		var metal: float = float(body.get("metal", 0))
+		var rare_metal: float = float(body.get("rare_metal", 0))
+		if eu == null and metal == 0.0 and rare_metal == 0.0:
 			continue
-		var sign_str := "+" if body.eu >= 0 else ""
-		_add_label("%s：%s%d/月" % [body.name, sign_str, body.eu])
+		_add_label("%s：%s" % [body.name, _resource_line(eu, metal, rare_metal)])
 	if upkeep > 0.0:
 		_add_label("施設・ドーム・コスモシェルの維持費合計：-%d/月" % int(upkeep))
 	visible = true
+
+## detail_panel.gd _cost_text()と同じ表記規則（EUは常時表示、金属・レアは0なら省略）。
+## bodyのeu/metal/rare_metalをまとめて1行の「⚡...・⛏️...・💎...」表記にする。
+func _resource_line(eu, metal: float, rare_metal: float) -> String:
+	var eu_text := "⚡—"
+	if eu != null:
+		eu_text = "⚡%s%d/月" % ["+" if float(eu) >= 0 else "", int(eu)]
+	var parts: Array = [eu_text]
+	if metal != 0.0:
+		parts.append("⛏️%s%d" % ["+" if metal >= 0 else "", int(metal)])
+	if rare_metal != 0.0:
+		parts.append("💎%s%d" % ["+" if rare_metal >= 0 else "", int(rare_metal)])
+	return "・".join(PackedStringArray(parts))
 
 ## 軸キー→短縮表記。detail_panel.gdのBodies.axis_label()は天体側のatmosphere_type等
 ## 込みの表示用ラベルで、株の生の耐性値（天体を問わない数値）を並べるここには合わない

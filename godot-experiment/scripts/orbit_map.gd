@@ -90,6 +90,7 @@ func _process(delta: float) -> void:
 			Colonies.monthly_tick()
 			Economy.monthly_tick()
 			Habitation.monthly_tick()
+			Federation.monthly_tick()
 		if _last_day == new_day:
 			date_changed.emit(year, month_of_year, day_of_month)
 		advanced = true
@@ -480,9 +481,14 @@ func refresh_dot(body_id: String) -> void:
 ## （開始・チェーン完了）のたびに呼び直す。
 func _refresh_event_target_marker() -> void:
 	var target_id: String = Events.get_active_event().get("target_id", "")
+	# target_idが衛星（例：luna）だと、太陽系マップ（_dotsに衛星は含まれない）では
+	# どの点も一致せず、パルスするリングがどこにも出ずに目標を見失う不具合があった。
+	# _resolve_visible_id()（船マーカー用に既にある解決規則）を使い、今のビューに
+	# 無ければhost_idを辿って親天体（衛星ビューへの入口）を代わりに光らせる。
+	var visible_target_id: String = _resolve_visible_id(target_id) if target_id != "" else ""
 	_event_target_dot = null
 	for entry in _dots:
-		var is_target: bool = target_id != "" and entry.body.id == target_id
+		var is_target: bool = visible_target_id != "" and entry.body.id == visible_target_id
 		entry.dot.set_event_target(is_target)
 		if is_target:
 			_event_target_dot = entry.dot

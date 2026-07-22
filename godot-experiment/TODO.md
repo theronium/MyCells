@@ -56,6 +56,40 @@ design/events.mdの残り2種は未実装のまま：
 - 現状のCHAINは「1本道の直列」専用（各イベントの`requires`は1つのみ）。
   分岐・並行進行が必要になったら`requires`を配列化する等の拡張が要る
 
+## 惑星連盟と通信ネットワーク（通信中継施設の実装）── 実装済み
+
+詳細設計：[design/habitation.md](../design/habitation.md)「惑星連盟と通信ネットワーク」。
+
+新規オートロード`Federation`（`data/federation.gd`）を追加し、`habitation.gd`の通信中継施設
+（`comm_relay`）にようやく実際の効果を持たせた（それまでは建設コスト・維持費だけの
+スタブだった）。
+
+- 月・火星・金星3天体の人口 > 0を`events.gd`の新規イベント`federation_00_formed`が判定し、
+  達成時に`Events.event_completed`シグナル経由で`Federation.formed = true`にする
+  （requiresはmoon_09_send_migrantsのみ。火星・金星の移民自体は専用チュートリアル
+  ステップが無く、既存のHabitation自由操作を経由してプレイヤーが自発的に到達する前提）
+- 連盟状態値`Federation.trust`（0〜100、信頼度）。天体単位の政情値（`zone.stability`）とは
+  別軸で、`trust_changed`シグナル経由でHUDの🤝ラベル（連盟発足前は非表示）に反映
+- `Federation.has_comm_coverage(body_id)`／`has_inner_relay()`：`Bodies.is_beyond_snow_line()`
+  を再利用し、スノーライン以内はどこか1箇所の中継施設で全域カバー、以遠は天体ごとに
+  個別の中継施設が必要と判定
+- 非カバー天体への政情値マイナス補正は`Habitation.monthly_tick()`側に実装（新規
+  メカニクスを作らず、既存の政情値低下パターンにそのまま乗せた）。信頼度自体も
+  非カバー天体が1つでもあれば毎月減少、無ければ回復する
+- 新規イベント`federation_01_relay_network`（地球トロヤ群等スノーライン以内への
+  中継施設1つ設置を促すチュートリアル。target_idは"earth_trojans"だが、checkは
+  スノーライン以内のどこでも可）
+
+残っているもの：
+
+- 信頼度・非カバー時ペナルティの数値バランスは初期案の仮値（`TRUST_PENALTY_PER_UNCOVERED`
+  ＝5.0/月、`TRUST_RECOVERY`＝2.0/月、`UNCOVERED_ZONE_STABILITY_PENALTY`＝3.0/月）。
+  実プレイでの調整が必要
+- 信頼度が下がった場合の具体的な追加効果（「海賊行為の活発化」の中身）は、現状は
+  政情値低下→events.md「危機系イベント」の発火率上昇という間接効果止まり。信頼度
+  そのものが閾値を下回った場合の専用イベント・ペナルティは未設計
+- HUDの🤝ラベル以外の専用UI（連盟の詳細画面、非カバー天体一覧等）は無し
+
 ## 技術ツリー（宇宙特有技術ブランチ）── 最小実装のみ
 
 `data/research.gd`（`Research`オートロード）を新規追加し、スタブ表示だった技術ツリーに

@@ -10,6 +10,7 @@ extends Control
 @onready var eu_label: Label = $VBoxRoot/HUD/VBox/HBox/EuLabel
 @onready var metal_label: Label = $VBoxRoot/HUD/VBox/HBox/MetalLabel
 @onready var rare_metal_label: Label = $VBoxRoot/HUD/VBox/HBox/RareMetalLabel
+@onready var federation_label: Label = $VBoxRoot/HUD/VBox/HBox/FederationLabel
 @onready var overlay = $Overlay
 @onready var event_panel = $EventPanel
 
@@ -106,6 +107,9 @@ func _ready() -> void:
 	_on_eu_changed(Economy.total_eu)
 	_on_resources_changed(Economy.total_metal, Economy.total_rare_metal)
 
+	Federation.trust_changed.connect(_on_trust_changed)
+	_on_trust_changed(Federation.trust, Federation.formed)
+
 	# Eventsはオートロードなのでmain.gdより先に_ready()が走り、最初のevent_startedは
 	# 接続前に発火済み。current_objective_text()で現在地を取り直して同期する
 	Events.event_started.connect(func(_event): _update_objective_label())
@@ -167,6 +171,12 @@ func _on_eu_changed(total: float) -> void:
 func _on_resources_changed(total_metal: float, total_rare_metal: float) -> void:
 	metal_label.text = "⛏️ 金属: %d" % int(total_metal)
 	rare_metal_label.text = "💎 レア: %d" % int(total_rare_metal)
+
+## 惑星連盟発足前（events.gd federation_00_formed未達成）はまだ存在しない値なので
+## 非表示のまま。design/habitation.md「惑星連盟と通信ネットワーク」参照。
+func _on_trust_changed(trust: float, formed: bool) -> void:
+	federation_label.visible = formed
+	federation_label.text = "🤝 連盟信頼度: %d" % int(trust)
 
 func _update_objective_label() -> void:
 	var text: String = Events.current_objective_text()
@@ -262,6 +272,7 @@ func _on_load_requested(filename: String) -> void:
 	orbit_map.set_elapsed_days(result.elapsed_days)
 	_on_eu_changed(Economy.total_eu)
 	_on_resources_changed(Economy.total_metal, Economy.total_rare_metal)
+	_on_trust_changed(Federation.trust, Federation.formed)
 
 	var selected_id: String = result.get("selected_id", "")
 	if selected_id != "" and not Bodies.find_body(selected_id).is_empty():
@@ -290,6 +301,7 @@ func _on_new_game_requested() -> void:
 	Missions.reset()
 	Events.reset()
 	Habitation.reset()
+	Federation.reset()
 	get_tree().reload_current_scene()
 
 func _on_mission_completed(target_id: String, kind: String, species_keys: Array) -> void:

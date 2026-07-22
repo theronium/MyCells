@@ -8,17 +8,12 @@ extends PanelContainer
 
 @onready var title_label: Label = $Margin/VBox/Header/Title
 @onready var close_button: Button = $Margin/VBox/Header/CloseButton
-@onready var image_rect: TextureRect = $Margin/VBox/Image
-@onready var body_label: Label = $Margin/VBox/Body
+@onready var scroll_content: ScrollContainer = $Margin/VBox/ScrollContent
+@onready var scroll_vbox: VBoxContainer = $Margin/VBox/ScrollContent/ScrollVBox
+@onready var image_rect: TextureRect = $Margin/VBox/ScrollContent/ScrollVBox/Image
+@onready var body_label: Label = $Margin/VBox/ScrollContent/ScrollVBox/Body
 
 var _queue: Array = []  # [{title, body, image: Texture2D}]
-
-## 通常時（テキストのみ）とcelebration_image付きイベント達成時とでパネルの大きさを
-## 切り替える。offset_*は中央アンカー(0.5,0.5)からの半幅・半高（main.tscnの初期値と
-## 同じ考え方）。画像はImageノードのcustom_minimum_size(480x384)＋ヘッダー・本文・
-## 余白ぶんの高さが要るため、通常サイズよりだいぶ大きくする。
-const NORMAL_HALF_EXTENT := Vector2(200.0, 90.0)
-const CELEBRATION_HALF_EXTENT := Vector2(280.0, 280.0)
 
 func _ready() -> void:
 	close_button.pressed.connect(_advance)
@@ -85,13 +80,27 @@ func _advance() -> void:
 	else:
 		_show_front()
 
+## ScrollContainerは既定では中身の高さを自分の最小サイズに伝えないため（overlay_panel.gd
+## _show_tech_detail()と同じ罠）、中身（ScrollVBox）の自然な高さを都度測ってScrollContentの
+## custom_minimum_size.yに明示反映してから、パネル自身の最小サイズ（＝offset_*に使う半幅・
+## 半高）を取り直す。長文イベント（venus_07等）が固定サイズの箱から溢れて画面外まで
+## はみ出していた実機不具合を修正。celebration_image付きの達成演出も同じ計算式で
+## 自然にサイズが決まるため、以前あった専用定数（NORMAL/CELEBRATION_HALF_EXTENT）は不要になった。
 func _show_front() -> void:
 	title_label.text = _queue[0].title
 	body_label.text = _queue[0].body
 	var image: Texture2D = _queue[0].get("image")
 	image_rect.visible = image != null
 	image_rect.texture = image
-	var half_extent: Vector2 = CELEBRATION_HALF_EXTENT if image != null else NORMAL_HALF_EXTENT
+
+	var natural_height: float = scroll_vbox.get_combined_minimum_size().y
+	# ヘッダー・余白ぶんの概算を差し引いた上限。get_viewport_rect()はウィンドウ生成前・
+	# ヘッドレス実行時などに小さすぎる値を返すことがあるため、下限を設けて負値や
+	# 極端に小さいサイズにならないようにする。
+	var max_scroll_height: float = max(get_viewport_rect().size.y * 0.85 - 100.0, 200.0)
+	scroll_content.custom_minimum_size.y = min(natural_height, max_scroll_height)
+
+	var half_extent: Vector2 = get_combined_minimum_size() * 0.5
 	offset_left = -half_extent.x
 	offset_top = -half_extent.y
 	offset_right = half_extent.x

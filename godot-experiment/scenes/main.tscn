@@ -81,6 +81,12 @@ layout_mode = 2
 text = "💎 レア: 0"
 vertical_alignment = 1
 
+[node name="FederationLabel" type="Label" parent="VBoxRoot/HUD/VBox/HBox"]
+layout_mode = 2
+visible = false
+text = "🤝 連盟信頼度: 100"
+vertical_alignment = 1
+
 [node name="MonthLabel" type="Label" parent="VBoxRoot/HUD/VBox/HBox"]
 layout_mode = 2
 text = "第0月"
@@ -496,6 +502,7 @@ theme_override_constants/margin_bottom = 16
 [node name="VBox" type="VBoxContainer" parent="EventPanel/Margin"]
 layout_mode = 2
 theme_override_constants/separation = 8
+custom_minimum_size = Vector2(360, 0)
 
 [node name="Header" type="HBoxContainer" parent="EventPanel/Margin/VBox"]
 layout_mode = 2
@@ -510,12 +517,23 @@ theme_override_font_sizes/font_size = 16
 layout_mode = 2
 text = "✕"
 
-[node name="Image" type="TextureRect" parent="EventPanel/Margin/VBox"]
+[node name="ScrollContent" type="ScrollContainer" parent="EventPanel/Margin/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="ScrollVBox" type="VBoxContainer" parent="EventPanel/Margin/VBox/ScrollContent"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="Image" type="TextureRect" parent="EventPanel/Margin/VBox/ScrollContent/ScrollVBox"]
 custom_minimum_size = Vector2(480, 384)
 layout_mode = 2
 size_flags_horizontal = 4
 visible = false
 
-[node name="Body" type="Label" parent="EventPanel/Margin/VBox"]
+[node name="Body" type="Label" parent="EventPanel/Margin/VBox/ScrollContent/ScrollVBox"]
+custom_minimum_size = Vector2(360, 0)
 layout_mode = 2
 autowrap_mode = 3

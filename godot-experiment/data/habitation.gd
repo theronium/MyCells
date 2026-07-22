@@ -459,4 +459,11 @@ func monthly_tick() -> void:
 			stability -= 0.1 * severity
 		stability += float(stabilizer_count) * 4.0
 		stability += float(parliament_count) * 10.0
+		## 惑星連盟発足後（design/habitation.md「惑星連盟と通信ネットワーク」）、スノーライン
+		## 以遠かつ通信中継施設のカバー外の管理区域は「通信途絶時の海賊行為」ぶんの政情値を失う。
+		## 新規メカニクスを作らず、既存の政情値低下→危機系イベント発火率上昇のパターンに
+		## そのまま乗せる。
+		if Federation.formed and zone.population > 0.0 and Bodies.is_beyond_snow_line(body) \
+				and not Federation.has_comm_coverage(body_id):
+			stability -= Federation.UNCOVERED_ZONE_STABILITY_PENALTY
 		zone.stability = clamp(stability, 0.0, 100.0)

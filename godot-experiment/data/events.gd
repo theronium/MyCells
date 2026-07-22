@@ -34,41 +34,48 @@ signal chain_completed()
 ## constにできない：checkのラムダ（func():...）はコンパイル時定数式として扱われないため
 ## （GDScriptの制約）。読み取り専用として使うだけなのでstatic varで代用する。
 static var CHAIN := [
+	## 以前はtutorial_01=調査→02=派遣→03=代謝株を地球圏へ、の順だったが、代謝株
+	## （energy_level=3、chronos初期3株の最高値photoと同格の上、metal_level=3・
+	## rare_metal_level=2も持つ）を最初に送った方が、その後の調査・派遣コストが掛かる前に
+	## 地球圏の月産EUを底上げできる（実測+5EU/月）。加えて代謝株を送るのに事前の調査は
+	## 不要（chronosは開始時から探索済み）なため、実質1ステップ早く着手できる。
+	## economy.gdの開始EU見直し（総額の恒常的な赤字対策）と合わせて、序盤の資金繰りを
+	## 楽にする狙い。
 	{
-		"id": "tutorial_01_survey_trojans",
-		"title": "チュートリアル：最初の調査",
-		"body": "地球圏トロヤ群を調べてみましょう。トロヤ群の点を選択し、詳細パネルから「調査船を送る・新規発見」を実行してください。",
-		"requires": "", "target_id": "earth_trojans",
-		"check": func() -> bool:
-			return Bodies.find_body("earth_trojans").get("discovered", []).size() > 0,
-	},
-	{
-		"id": "tutorial_02_dispatch_trojans",
-		"title": "チュートリアル：菌を送る",
-		"body": "調査で見つかった天体に菌を送ってみましょう。発見済み天体を1つ選び、「菌を送る」を実行してください。",
-		"requires": "tutorial_01_survey_trojans", "target_id": "earth_trojans",
-		"check": func() -> bool:
-			for d in Bodies.find_body("earth_trojans").get("discovered", []):
-				if Colonies.has_colony(d.id):
-					return true
-			return false,
-	},
-	{
-		"id": "tutorial_03_metal_production",
-		"title": "チュートリアル：資源を掘る",
-		"body": "菌はエネルギーだけでなく、金属・レアメタルも産出できます。株ごとの得意分野が影響し、代謝株は資源採取が得意です。地球圏（起点）を選び、「増援を送る」で代謝株を送ってみましょう。",
-		"requires": "tutorial_02_dispatch_trojans", "target_id": "chronos",
-		## chronos限定にすると、プレイヤーが（先の派遣を見越して）代謝株を先に金星・火星へ
-		## 直接送った場合にこのイベントだけ永久に未達成のまま残り、check_progress()が
-		## _active_idしか見ない実装と組み合わさって以降のチェーン全体が進まなくなる
-		## 不具合があった。「任意の天体」まで緩めるとeuropa（最初から代謝株コロニーが
-		## 稼働中）で即達成になりチュートリアルとして機能しなくなるため、chronos（指示通り）と
-		## venus・mars（後続イベントを見越して先に送った場合）だけを見る。
+		"id": "tutorial_01_dispatch_metabolism",
+		"title": "チュートリアル：地球圏を強化する",
+		"body": "まずは地球圏（起点）の菌糸網を強化しましょう。代謝株はエネルギーだけでなく金属・レアメタルの産出も得意です。地球圏（起点）を選び、「増援を送る」で代謝株を送ってみましょう。",
+		"requires": "", "target_id": "chronos",
+		## chronos限定にすると、プレイヤーが先の派遣を見越して代謝株を金星・火星へ直接送った
+		## 場合にこのイベントだけ永久に未達成のまま残り、check_progress()が_active_idしか
+		## 見ない実装と組み合わさって以降のチェーン全体が進まなくなる不具合があった。
+		## 「任意の天体」まで緩めるとeuropa（最初から代謝株コロニーが稼働中）で即達成になり
+		## チュートリアルとして機能しなくなるため、chronos（指示通り）とvenus・mars
+		## （後続イベントを見越して先に送った場合）だけを見る。
 		"check": func() -> bool:
 			for target in ["chronos", "venus", "mars"]:
 				for entry in Colonies.get_colony(target).get("species", []):
 					if entry.key == "metabolism":
 						return true
+			return false,
+	},
+	{
+		"id": "tutorial_02_survey_trojans",
+		"title": "チュートリアル：最初の調査",
+		"body": "次に地球圏トロヤ群を調べてみましょう。トロヤ群の点を選択し、詳細パネルから「調査船を送る・新規発見」を実行してください。",
+		"requires": "tutorial_01_dispatch_metabolism", "target_id": "earth_trojans",
+		"check": func() -> bool:
+			return Bodies.find_body("earth_trojans").get("discovered", []).size() > 0,
+	},
+	{
+		"id": "tutorial_03_dispatch_trojans",
+		"title": "チュートリアル：菌を送る",
+		"body": "調査で見つかった天体に菌を送ってみましょう。発見済み天体を1つ選び、「菌を送る」を実行してください。",
+		"requires": "tutorial_02_survey_trojans", "target_id": "earth_trojans",
+		"check": func() -> bool:
+			for d in Bodies.find_body("earth_trojans").get("discovered", []):
+				if Colonies.has_colony(d.id):
+					return true
 			return false,
 	},
 	## 月開拓チェーン（moon_04〜09）：火星テラフォーミングより手前に置く。地球から最も近く
@@ -82,7 +89,7 @@ static var CHAIN := [
 		"id": "moon_04_survey",
 		"title": "月開拓：調査",
 		"body": "地球から最も近い月を調べましょう。地球圏（起点）を選び、天体名の右にある「衛星ビュー」から月を選び、「調査船を送る」を実行してください。ここまでのチュートリアルでEUを使い切っている頃合いなので、この目標の開始時に調査船ぶんの資金を支給します。",
-		"requires": "tutorial_03_metal_production", "target_id": "luna",
+		"requires": "tutorial_03_dispatch_trojans", "target_id": "luna",
 		"check": func() -> bool:
 			return Bodies.find_body("luna").get("explored", false),
 		## Missions.SURVEY_COST(300EU)/SURVEY_METAL_COST(30金属)に少し余裕を持たせた額。
@@ -203,7 +210,7 @@ static var CHAIN := [
 		## 送り終えた時点）にしている。火星の完了待ちで金星の着手までブロックすると、
 		## 待機中プレイヤーがその間ずっと何もできない無駄な待ち時間になっていた
 		## （火星は以後CHAIN後方のmars_06として、プレイヤー操作を挟まず背景で自動完了する）。
-		"body": "火星の次は金星（高温・高圧・強酸性の3軸フル環境）です。金星には最初から耐久株が定着しています。耐久株が生きている状態で胞子株・代謝株を送り「胞子＋耐久＋代謝」の組み合わせが揃うと、金星にいる全ての株（これから送る光合成株も含む）が毎月「適応」の抽選を受けるようになり、環境への耐性値を段階的に獲得していきます（適合率がある時いきなり跳ね上がって見えるのはこの抽選が当たったためです）。金星を選び、「増援を送る」で【必須】光合成株・代謝株・胞子株の3つを送ってください。適合率はかなり低く出ますが、菌選択画面で株数を多め（3〜5）に増やして送れば、適応が発現するまで個体数を持ちこたえさせられます。万一耐久株が全滅していた場合は組み合わせが揃わず適応が一切発現しないため、先に耐久株を送り直してください。火星の大気収束は菌を送り終えていれば背景で並行して進むので、待たずに着手できます。",
+		"body": "火星の次は金星（高温・高圧・強酸性）です。耐久株は定着済み。金星を選び「増援を送る」で光合成株・代謝株・胞子株の3つを送ってください。\n\n耐久株が生きた状態でこの3株が揃うと、金星の全株が毎月「適応」の抽選を受けて耐性値を獲得していきます。適合率が急に跳ね上がるのはこの抽選に当たった時です。\n\n適合率は最初かなり低く出ます。菌選択画面で株数を多め（3〜5）に増やして送ると、発現まで持ちこたえやすくなります。耐久株が全滅していた場合は組み合わせが揃わないため、先に送り直してください。\n\n火星のテラフォーミングは並行して進むので、待たずに着手できます。",
 		"requires": "mars_05_dispatch", "target_id": "venus",
 		"check": func() -> bool:
 			var keys: Array = []
@@ -294,6 +301,32 @@ static var CHAIN := [
 		"requires": "mars_05_dispatch", "target_id": "mars",
 		"check": func() -> bool:
 			return Bodies.find_body("mars").get("atmosphere_type", "") == "earth_like",
+	},
+	## 惑星連盟（design/habitation.md「惑星連盟と通信ネットワーク」）。requiresはmoon_09の
+	## まま（月チェーンの完了だけを前提にする）にして、checkが月・火星・金星3天体の人口を
+	## 独立に見る――火星・金星の移民自体は本チェーンに専用ステップが無く、既存の
+	## Habitation自由操作（衛星ビュー→エリア建設→移民船を送る）を経由してプレイヤーが
+	## 自発的に到達する前提（habitation.gdはbody_idを問わない汎用実装のため、月と同じ
+	## 手順がそのまま火星・金星にも使える）。
+	{
+		"id": "federation_00_formed",
+		"title": "惑星連盟の発足",
+		"body": "月・火星・金星の3天体に人類が定着すると、地球を盟主とする惑星連盟が発足します。連盟は天体間の通信網に支えられており、通信の届かない管理区域では治安が乱れやすくなります。",
+		"requires": "moon_09_send_migrants", "target_id": "",
+		"check": func() -> bool:
+			return Habitation.get_zone("luna").population > 0.0 \
+				and Habitation.get_zone("mars").population > 0.0 \
+				and Habitation.get_zone("venus").population > 0.0,
+		"celebration_body": "月・火星・金星――地球以外の3天体に、ついに人類が根を下ろしました。地球を盟主とする惑星連盟がここに発足します。ただし連盟は通信網があってこそ機能するもの。スノーラインを超えた管理区域には、独自の通信中継施設が必要になります。",
+		"celebration_image": "res://images/federation_founding.webp",
+	},
+	{
+		"id": "federation_01_relay_network",
+		"title": "惑星連盟：通信網の整備",
+		"body": "連盟の通信網を確保しましょう。スノーライン以内（水星・金星・地球圏・火星等）は、いずれか1天体に通信中継施設を1つ建設すれば全域をカバーできます。地球トロヤ群など、既に定着済みの天体に建てるのがおすすめです。",
+		"requires": "federation_00_formed", "target_id": "earth_trojans",
+		"check": func() -> bool:
+			return Federation.has_inner_relay(),
 	},
 ]
 
