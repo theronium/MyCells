@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://scenes/main.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/orbit_map.gd" id="2"]
@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://scripts/stage.gd" id="5"]
 [ext_resource type="Script" path="res://scripts/overlay_panel.gd" id="6"]
 [ext_resource type="Script" path="res://scripts/event_panel.gd" id="7"]
+[ext_resource type="Script" path="res://scripts/icon_glyph.gd" id="8"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_detail_panel"]
 bg_color = Color(0.051, 0.055, 0.122, 0.82)
@@ -204,12 +205,35 @@ theme_override_constants/separation = 10
 
 [node name="Header" type="HBoxContainer" parent="DetailPanel/Margin/RootVBox"]
 layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="Portrait" type="TextureRect" parent="DetailPanel/Margin/RootVBox/Header"]
+custom_minimum_size = Vector2(40, 40)
+layout_mode = 2
+size_flags_vertical = 4
 
 [node name="Title" type="Label" parent="DetailPanel/Margin/RootVBox/Header"]
 layout_mode = 2
 size_flags_horizontal = 3
 text = "天体を選択してください"
 theme_override_font_sizes/font_size = 18
+
+[node name="MoonViewGroup" type="HBoxContainer" parent="DetailPanel/Margin/RootVBox/Header"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_constants/separation = 2
+visible = false
+
+[node name="MoonViewIcon" type="Control" parent="DetailPanel/Margin/RootVBox/Header/MoonViewGroup"]
+custom_minimum_size = Vector2(20, 20)
+layout_mode = 2
+size_flags_vertical = 4
+script = ExtResource("8")
+
+[node name="MoonViewLink" type="LinkButton" parent="DetailPanel/Margin/RootVBox/Header/MoonViewGroup"]
+layout_mode = 2
+size_flags_vertical = 4
+underline_mode = 1
 
 [node name="CloseButton" type="Button" parent="DetailPanel/Margin/RootVBox/Header"]
 layout_mode = 2
@@ -277,11 +301,6 @@ theme_override_constants/separation = 2
 visible = false
 
 [node name="AreaSection" type="VBoxContainer" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
-layout_mode = 2
-theme_override_constants/separation = 6
-visible = false
-
-[node name="MoonsList" type="VBoxContainer" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
 layout_mode = 2
 theme_override_constants/separation = 6
 visible = false

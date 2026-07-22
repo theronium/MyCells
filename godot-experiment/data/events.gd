@@ -7,6 +7,18 @@ extends Node
 ## 各イベントは {id, title, body, requires, check} を持つ。requires=""は開始条件なし
 ## （自動開始）、それ以外は指定idのイベントが完了済みであることが開始条件になる。
 ## checkはCallable（引数無し・bool返し）で、現在の達成条件を毎回評価する。
+## reward（任意、{eu, metal, rare_metal}）を持たせると、そのイベントが_active_idになった
+## 瞬間（_try_start_next()）にEconomy.grant()で加算される――「これから必要になる行動の
+## コストを、その行動の指示と同時に渡す」設計（economy.md追記予定）。以前は「1つ前の
+## イベントの達成報酬」として渡していたが、プレイヤーから見て「なぜこの報酬がここで
+## 貰えるのか」が繋がりにくく、金額を誤ると次の行動に何ヶ月〜何年も待たされる不具合が
+## 実プレイで発生した（月への菌の派遣がEU不足で始められない等）。1回のみ加算されるよう
+## _rewarded（save_system.gd経由で永続化）で二重付与を防ぐ（load_save_state()は
+## _try_start_next()を呼び直すため、ガード無しだとロードのたびに再付与されてしまう）。
+##
+## 金額の方針：チュートリアル直後の行動（moon_04・moon_05等）はプレイヤーの手が止まらない
+## よう満額＋余裕を持たせる。技術開発・建設・移民船（moon_07〜09）のような大きな投資は
+## 満額を渡さず一部だけにし、実際の採取・時間経過にも意味を持たせる。
 ##
 ## 完全な一本道ではなく、同じrequiresを共有する分岐を許容する（例：mars_06は
 ## mars_05と同じrequiresのvenus_07とは独立に、プレイヤー操作を待たず自動収束する）。
@@ -59,18 +71,118 @@ static var CHAIN := [
 						return true
 			return false,
 	},
+	## 月開拓チェーン（moon_04〜09）：火星テラフォーミングより手前に置く。地球から最も近く
+	## 移動コストが最小、かつ月のAXIS_CLASSES（bodies.gd）は重力影響値を火星より意図的に
+	## 緩めてあるため、真の第一移民先として無理なく通過できる。ここで金属・レアの採取と
+	## 移民の一連の流れ（調査→派遣→備蓄→技術開発→建設→移民船）を一通り経験させることで、
+	## 火星到達までに資源がすっからかんになる問題を和らげつつ、火星編（mars_10〜12だった
+	## 移民手順）を省略できる──重力順応技術等はここで一度取得すれば天体を問わず使い回せる
+	## ため、火星側は「調査・派遣・テラフォーミング」だけに専念できる。
+	{
+		"id": "moon_04_survey",
+		"title": "月開拓：調査",
+		"body": "地球から最も近い月を調べましょう。地球圏（起点）を選び、天体名の右にある「衛星ビュー」から月を選び、「調査船を送る」を実行してください。ここまでのチュートリアルでEUを使い切っている頃合いなので、この目標の開始時に調査船ぶんの資金を支給します。",
+		"requires": "tutorial_03_metal_production", "target_id": "luna",
+		"check": func() -> bool:
+			return Bodies.find_body("luna").get("explored", false),
+		## Missions.SURVEY_COST(300EU)/SURVEY_METAL_COST(30金属)に少し余裕を持たせた額。
+		## チュートリアル終了時点のEU残高は100前後まで落ち込むため（tutorial_0x合計1900EU、
+		## 開始2000EU）、この額が無いと調査船すら送れない。金属はEconomy.total_metal=200の
+		## 種銭に余裕があるため必須ではないが、探索を重ねて減っていた場合の保険として渡す。
+		"reward": {"eu": 500.0, "metal": 40.0, "rare_metal": 0.0},
+	},
+	{
+		"id": "moon_05_dispatch",
+		"title": "月開拓：菌を送り込む",
+		"body": "月に胞子株・耐久株・代謝株の3株を送ってください（この目標の開始時に3株ぶんの資金を支給します）。真空・低重力への適応が始まり、代謝株の金属・レアメタル産出が本格化します。適合率が低いうちは個体数が減っていくので、菌選択画面で株数を2〜3に増やして送ると、適応が発現するまでの猶予を稼げます（増やした分のコストは自己負担になります）。",
+		"requires": "moon_04_survey", "target_id": "luna",
+		"check": func() -> bool:
+			var keys: Array = []
+			for entry in Colonies.get_colony("luna").get("species", []):
+				keys.append(entry.key)
+			return "spore" in keys and "armor" in keys and "metabolism" in keys,
+		## Missions.DISPATCH_COST(800EU)×3株＝2400EUをほぼ満額まかなう（実プレイで、
+		## ここのEU不足のまま待つと数十ヶ月かかる不具合が報告されたため）。金属は
+		## DISPATCH_METAL_COST(10)×3＝30をまかなう。3株を超えて追加で送る場合の
+		## 上乗せ分は自己負担のまま（無制限に満額保証すると×n機能の駆け引きが消える）。
+		"reward": {"eu": 2500.0, "metal": 30.0, "rare_metal": 0.0},
+	},
+	{
+		"id": "moon_06_stockpile",
+		"title": "月開拓：資源を溜める",
+		"body": "月のコロニーが金属・レアメタルを産出し始めます。ドーム＋居住区の建設費が貯まるまで、時間経過（速度倍率を上げると早く進みます）で待ちましょう。",
+		"requires": "moon_05_dispatch", "target_id": "luna",
+		"check": func() -> bool:
+			return Economy.total_metal >= Habitation.GEODESIC_METAL_COST + Habitation.FACILITIES["habitat"].metal_cost \
+				and Economy.total_rare_metal >= Habitation.GEODESIC_RARE_COST + Habitation.FACILITIES["habitat"].rare_cost,
+	},
+	{
+		"id": "moon_07_migration_tech",
+		"title": "月移民：技術開発",
+		"body": "人類移民には3つの技術が必要です。技術ツリーを開き、重力順応技術・ジオデシックドーム・移民船建造を開発してください（ジオデシックドームは重力順応技術を先に開発しないと選べません）。ここで開発した技術は月に限らず、今後どの天体でも使い回せます。",
+		"requires": "moon_06_stockpile", "target_id": "luna",
+		"check": func() -> bool:
+			return Research.level_of("gravity_adaptation") > 0 \
+				and Research.level_of("geodesic_dome") > 0 \
+				and Research.level_of("migrant_ship") > 0,
+		## 技術3つの合計研究費は6000+4000+5000=15000EU。moon_04・moon_05と違って満額は
+		## 渡さない（研究は「時間をかけて投資する」大きな支出として残す方針、chain冒頭の
+		## コメント参照）が、実プレイでの想定より passive income が遅い（chronosの初期株の
+		## 実際の産出は月数EU〜、数十ヶ月かけて個体数上限に近づくまでは低いまま）と判明した
+		## ため、以前よりは厚めにした。
+		"reward": {"eu": 3000.0, "metal": 0.0, "rare_metal": 0.0},
+	},
+	{
+		"id": "moon_08_build_dome_and_habitat",
+		"title": "月移民：ドームと居住区を建設",
+		"body": "月を選び、管理区域欄のエリアグリッドから空きエリアを1つ選んでください。「ジオデシックドームを建設」を実行し、完成を待ってから同じエリアで「居住区を建設」を実行します（どちらも建設には数十日かかります）。",
+		"requires": "moon_07_migration_tech", "target_id": "luna",
+		## ドーム4000EU＋居住区3000EU＝7000EUの一部（同じく満額は渡さない）。
+		"reward": {"eu": 1500.0, "metal": 0.0, "rare_metal": 0.0},
+		"check": func() -> bool:
+			for a in Habitation.get_zone("luna").areas:
+				if a.facility == "habitat":
+					return true
+			return false,
+	},
+	{
+		"id": "moon_09_send_migrants",
+		"title": "月移民：移民船を送る",
+		"body": "居住区の準備が整いました。管理区域欄の「移民船を送る」を実行してください。到着すると月に人類の人口が発生します──地球から最も近く、重力の負荷も入門向けに調整された、人類にとって最初の移民先です。",
+		"requires": "moon_08_build_dome_and_habitat", "target_id": "luna",
+		"check": func() -> bool:
+			return Habitation.get_zone("luna").population > 0.0,
+		## Missions.MIGRATE_COST(4000EU)/MIGRATE_METAL_COST(300)/MIGRATE_RARE_COST(100)の
+		## 一部。金属・レアは月コロニー以外にほぼ稼ぎ手が無いため、EUより手厚めの割合にした。
+		"reward": {"eu": 1000.0, "metal": 100.0, "rare_metal": 40.0},
+	},
+	{
+		"id": "mars_00_fungal_prep",
+		"title": "火星テラフォーミング：菌強化Lv1",
+		## 菌強化（fungal_reinforce）は全株の耐性値を底上げする（compatibility.gd
+		## total_compatibility()のResearch.resistance_multiplier()）。火星は複数軸が
+		## そこそこ過酷（bodies.gd AXIS_CLASSES["mars"]）で、特に光合成株・代謝株は
+		## Lv0のままだと初期適合率が20%を割り込み群崩壊リスクの帯に入りやすいため
+		## （Compat.growth_modifier()）、火星到達前にLv1（2000EU、最安）だけは
+		## 済ませておく前提にする。Lv2・Lv3は任意（スノーライン超えにはLv3が別途必要、
+		## snow_02_fungal_reinforce参照）。
+		"body": "火星への定着に備え、技術ツリーで「菌強化」をLv1まで開発してください。全株の耐性値が底上げされ、火星到達直後の適合率が20%を割り込んで個体数が減り始めるリスクを抑えられます。",
+		"requires": "moon_09_send_migrants", "target_id": "",
+		"check": func() -> bool:
+			return Research.level_of("fungal_reinforce") >= 1,
+	},
 	{
 		"id": "mars_04_survey",
 		"title": "火星テラフォーミング：調査",
-		"body": "火星（希薄なCO2大気）からテラフォーミングを始めましょう。金星より軸影響値が全体的に低く、扱いやすい入門向けの天体です。火星を選び、「調査船を送る」を実行してください。",
-		"requires": "tutorial_03_metal_production", "target_id": "mars",
+		"body": "月への定着が済んだら、次はいよいよ本格的なテラフォーミング候補、火星です。金星より軸影響値が全体的に低く、扱いやすい入門向けの天体です。火星を選び、「調査船を送る」を実行してください。",
+		"requires": "mars_00_fungal_prep", "target_id": "mars",
 		"check": func() -> bool:
 			return Bodies.find_body("mars").get("explored", false),
 	},
 	{
 		"id": "mars_05_dispatch",
 		"title": "火星テラフォーミング：菌を送り込む",
-		"body": "火星に光合成株・胞子株・耐久株・代謝株の4株を送ってください（複合適応が無いと個体数が増えても頭打ちになります）。",
+		"body": "火星に光合成株・胞子株・耐久株・代謝株の4株を送ってください（複合適応が無いと個体数が増えても頭打ちになります）。特に光合成株・代謝株は適合率が低く出やすいので、菌選択画面で株数を2〜3に増やして送り、適応が発現するまで個体数が持ちこたえられるようにしましょう。",
 		"requires": "mars_04_survey", "target_id": "mars",
 		"check": func() -> bool:
 			var keys: Array = []
@@ -86,13 +198,13 @@ static var CHAIN := [
 		## 送り終えた時点）にしている。火星の完了待ちで金星の着手までブロックすると、
 		## 待機中プレイヤーがその間ずっと何もできない無駄な待ち時間になっていた
 		## （火星は以後CHAIN後方のmars_06として、プレイヤー操作を挟まず背景で自動完了する）。
-		"body": "火星の次は金星（高温・高圧・強酸性の3軸フル環境）です。金星を選び、「増援を送る」で【必須】光合成株・代謝株・胞子株の3つを送ってください（適合率で見ると低く出ますが問題ありません）。既に定着している耐久株と合わせて胞子＋耐久＋代謝が揃うことで、高温・高圧・酸性への適応が始まります──胞子株が欠けると適応が一切始まらず、大気産生種・硫黄代謝種はどれだけ待っても発現しません。火星の大気収束は菌を送り終えていれば背景で並行して進むので、待たずに着手できます。",
+		"body": "火星の次は金星（高温・高圧・強酸性の3軸フル環境）です。金星には最初から耐久株が定着しています。耐久株が生きている状態で胞子株・代謝株を送り「胞子＋耐久＋代謝」の組み合わせが揃うと、金星にいる全ての株（これから送る光合成株も含む）が毎月「適応」の抽選を受けるようになり、環境への耐性値を段階的に獲得していきます（適合率がある時いきなり跳ね上がって見えるのはこの抽選が当たったためです）。金星を選び、「増援を送る」で【必須】光合成株・代謝株・胞子株の3つを送ってください。適合率はかなり低く出ますが、菌選択画面で株数を多め（3〜5）に増やして送れば、適応が発現するまで個体数を持ちこたえさせられます。万一耐久株が全滅していた場合は組み合わせが揃わず適応が一切発現しないため、先に耐久株を送り直してください。火星の大気収束は菌を送り終えていれば背景で並行して進むので、待たずに着手できます。",
 		"requires": "mars_05_dispatch", "target_id": "venus",
 		"check": func() -> bool:
 			var keys: Array = []
 			for entry in Colonies.get_colony("venus").get("species", []):
 				keys.append(entry.key)
-			return "photo" in keys and "metabolism" in keys and "spore" in keys,
+			return "photo" in keys and "metabolism" in keys and "spore" in keys and "armor" in keys,
 	},
 	{
 		"id": "venus_08_species_emerged",
@@ -116,53 +228,15 @@ static var CHAIN := [
 			return Bodies.find_body("venus").get("atmosphere_type", "") == "earth_like",
 	},
 	{
-		"id": "mars_10_migration_tech",
-		"title": "火星移民：技術開発",
-		## requiresはmars_05_dispatch（venus_07・mars_06と同じ分岐点）にする。ジオデシックドームは
-		## 天体の大気組成（atmosphere_type）とは無関係に、調査済み・菌の定着済みでさえあれば
-		## 建設できる（habitation.gd can_build_geodesic_at参照）。菌の定着はmars_05_dispatchの
-		## 時点で既に満たされているため、火星のテラフォーミング完了（mars_06）や金星編
-		## （venus_07〜09）の完了を待たせる必然性が無い。venus_07のコメントと同じ理由で、
-		## 完了までに時間のかかる他分岐の待機中もプレイヤーが手を動かせるようにする。
-		##
-		## CHAIN内の配置はvenus_09の後・mars_06（プレイヤー操作不要の背景イベント）の前にする。
-		## _try_start_next()は配列先頭から見て最初に条件を満たした未完了イベントを_active_idに
-		## 選ぶため、この配置により①金星編が最優先で表示され、②金星編完了後は火星移民編が
-		## 表示され、③mars_06はどちらの操作も要らない背景イベントとして最後に回る。
-		## ただしcheck_progress()はCHAIN全体を毎月スキャンするため（ファイル冒頭コメント参照）、
-		## _active_idが金星編を指している間にプレイヤーが先んじて火星移民の技術開発を終えていれば、
-		## 表示を待たずに静かに達成扱いになる（mars_06と同じ挙動）。
-		"body": "火星への人類移民には3つの技術が必要です。技術ツリーを開き、重力順応技術・ジオデシックドーム・移民船建造を開発してください（ジオデシックドームは重力順応技術を先に開発しないと選べません）。",
-		"requires": "mars_05_dispatch", "target_id": "mars",
-		"check": func() -> bool:
-			return Research.level_of("gravity_adaptation") > 0 \
-				and Research.level_of("geodesic_dome") > 0 \
-				and Research.level_of("migrant_ship") > 0,
-	},
-	{
-		"id": "mars_11_build_dome_and_habitat",
-		"title": "火星移民：ドームと居住区を建設",
-		"body": "火星を選び、管理区域欄のエリアグリッドから空きエリアを1つ選んでください。「ジオデシックドームを建設」を実行し、完成を待ってから同じエリアで「居住区を建設」を実行します（どちらも建設には数十日かかります）。",
-		"requires": "mars_10_migration_tech", "target_id": "mars",
-		"check": func() -> bool:
-			for a in Habitation.get_zone("mars").areas:
-				if a.facility == "habitat":
-					return true
-			return false,
-	},
-	{
-		"id": "mars_12_send_migrants",
-		"title": "火星移民：移民船を送る",
-		"body": "居住区の準備が整いました。管理区域欄の「移民船を送る」を実行してください。到着すると火星に人類の人口が発生します。",
-		"requires": "mars_11_build_dome_and_habitat", "target_id": "mars",
-		"check": func() -> bool:
-			return Habitation.get_zone("mars").population > 0.0,
-	},
-	{
 		"id": "snow_01_mars_shipyard",
 		"title": "スノーライン超え：火星に造船所を建設",
-		"body": "火星の管理区域に造船所を建設してください。造船所を持つ天体は、目的地に近ければ地球圏の代わりに出発点として自動的に選ばれます──火星は地球圏より木星圏に近いため、以後の遠征日数が短縮されます。",
-		"requires": "mars_12_send_migrants", "target_id": "mars",
+		## requiresはmars_05_dispatch（venus_07・mars_06と同じ分岐点）にする。移民船建造技術は
+		## moon_07_migration_techで取得済みの前提（天体を問わず使い回せる、moon_07のコメント
+		## 参照）だが、火星自身はまだドームを建てていないため、造船所の前にまず（月と同じ手順で）
+		## ジオデシックドームが要ることを本文で案内する。venus_07同様、完了までに時間のかかる
+		## 他分岐（金星編・火星大気収束）の待機中もプレイヤーが手を動かせるようにする。
+		"body": "火星の管理区域にジオデシックドームを建設し（未建設の場合）、同じ管理区域に造船所を建設してください。造船所を持つ天体は、目的地に近ければ地球圏の代わりに出発点として自動的に選ばれます──火星は地球圏より木星圏に近いため、以後の遠征日数が短縮されます。",
+		"requires": "mars_05_dispatch", "target_id": "mars",
 		"check": func() -> bool:
 			for a in Habitation.get_zone("mars").areas:
 				if a.facility == "shipyard":
@@ -173,7 +247,7 @@ static var CHAIN := [
 		"id": "snow_02_fungal_reinforce",
 		"title": "スノーライン超え：菌強化Lv3",
 		## target_idは特定の天体に紐付かない（技術ツリーでの開発のみが必要な行動のため）ので
-		## 空のままにする。mars_10_migration_techのようにtarget_idを流用して天体を光らせる
+		## 空のままにする。moon_07_migration_techのようにtarget_idを流用して天体を光らせる
 		## 手も検討したが、この技術はスノーライン以遠の全天体に効くため特定の1天体を選ぶと
 		## かえって誤解を招くと判断した。
 		"body": "技術ツリーで「菌強化」をLv3まで開発してください。Lv3になるとスノーライン（火星と小惑星帯の間）以遠の天体でも追加の耐性ボーナスが働くようになり、実用的な生息が可能になります。",
@@ -221,6 +295,7 @@ static var CHAIN := [
 var _completed: Dictionary = {}
 var _active_id: String = ""
 var _finished: bool = false
+var _rewarded: Dictionary = {}  # event id -> true（開始時報酬を既に付与済みか）
 
 func _ready() -> void:
 	_try_start_next()
@@ -230,6 +305,7 @@ func reset() -> void:
 	_completed = {}
 	_active_id = ""
 	_finished = false
+	_rewarded = {}
 	_try_start_next()
 
 func current_objective_text() -> String:
@@ -276,7 +352,7 @@ func chain_status() -> Array:
 
 ## save_system.gd用。
 func get_save_state() -> Dictionary:
-	return {"completed": _completed, "active_id": _active_id, "finished": _finished}
+	return {"completed": _completed, "active_id": _active_id, "finished": _finished, "rewarded": _rewarded}
 
 ## save_system.gd用。_active_id・_finishedはセーブから復元せず、_completedだけを
 ## 復元してから_try_start_next()で毎回組み直す。CHAINにこのセーブ後に新しいイベントが
@@ -284,9 +360,12 @@ func get_save_state() -> Dictionary:
 ## 空／trueのまま固定化されて新しいイベントが二度と始まらない、という不整合を防ぐため
 ## （_try_start_next()は_completedにあるIDだけを見て次のイベントを探すので、CHAIN側が
 ## 伸びていれば自然に拾い直せる）。event_startedの再発火はevent_panel.gd・main.gdの
-## 同期のため_try_start_next()内で行われる。
+## 同期のため_try_start_next()内で行われる──_rewarded（付与済みidの記録）は_completedと
+## 同様そのまま復元する。これが無いと、ロードのたびに_try_start_next()が同じ_active_idを
+## 再度「開始」扱いにして報酬を再付与してしまう（_grant_start_reward()参照）。
 func load_save_state(data: Dictionary) -> void:
 	_completed = data.get("completed", {})
+	_rewarded = data.get("rewarded", {})
 	_active_id = ""
 	_finished = false
 	_try_start_next()
@@ -337,9 +416,22 @@ func _try_start_next() -> void:
 		if event.requires != "" and not _completed.has(event.requires):
 			continue
 		_active_id = event.id
+		_grant_start_reward(event)
 		event_started.emit(event)
 		return
 	_active_id = ""
 	if not _finished and _completed.size() > 0:
 		_finished = true
 		chain_completed.emit()
+
+## _rewardedで一度きりに保証してからEconomy.grant()する（ファイル冒頭コメント参照）。
+func _grant_start_reward(event: Dictionary) -> void:
+	if _rewarded.has(event.id):
+		return
+	var reward: Dictionary = event.get("reward", {})
+	if reward.is_empty():
+		return
+	_rewarded[event.id] = true
+	Economy.grant(
+		float(reward.get("eu", 0.0)), float(reward.get("metal", 0.0)), float(reward.get("rare_metal", 0.0))
+	)

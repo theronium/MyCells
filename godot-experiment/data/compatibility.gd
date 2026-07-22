@@ -19,7 +19,9 @@ static func total_compatibility(axes: Dictionary, resistance: Dictionary) -> flo
 		result *= axis_rate(float(resistance.get(axis, 0.0)) * boost, float(axes[axis]))
 	return result
 
-## species.md「適合率が生産・増殖に与える影響」の表そのまま。
+## species.md「適合率が生産・増殖に与える影響」の表そのまま。EU/金属/レア産出量に使う
+## （常に非負──産出がほぼゼロになることはあっても、この値単体でマイナスの資源産出には
+## ならない設計）。
 static func production_modifier(compat: float) -> float:
 	if compat >= 0.8:
 		return 1.0
@@ -28,6 +30,21 @@ static func production_modifier(compat: float) -> float:
 	if compat >= 0.2:
 		return 0.3
 	return 0.05
+
+## 個体数の月次増減に使う専用の係数（production_modifierとは別）。20%未満は
+## species.md「20%未満：生産ほぼゼロ...群崩壊リスク」を文字通り負の増殖として実装する
+## ──以前はmod=0.05でも常にプラスの増殖式だったため、適合率がどれだけ低くても個体数が
+## 減ることは無かった（実プレイで違和感の指摘あり）。-1.0はcompat80%以上の+1.0と対称の
+## 大きさにし、対策（菌強化での底上げ・複数株を多めに送って猶予を稼ぐ・適応の発現を待つ）
+## を取らない限り数ヶ月で消滅しうる程度の下げ幅にした。
+static func growth_modifier(compat: float) -> float:
+	if compat >= 0.8:
+		return 1.0
+	if compat >= 0.5:
+		return 0.7
+	if compat >= 0.2:
+		return 0.3
+	return -1.0
 
 ## design/species.mdには無い追加ルール：天体の組成（COMPOSITION_TYPES）が株の得意分野
 ## （energy/metal/rare_metal_level）と噛み合っている場合、適合率にボーナス/ペナルティを掛ける。

@@ -103,6 +103,19 @@ const AXIS_CLASSES := {
 		"radiation": [60, 80], "acid": [0, 5], "atmosphere_type": "vacuum", "thermal_leaning": "hot",
 		"composition_weights": {"metal": 0.6, "rock": 0.35, "ice": 0.05},  # 核が露出した金属質天体
 	},
+	# 地球唯一の衛星。真空・低重力だが、フォボス・ダイモスのような捕獲小惑星と違い
+	# 十分な質量を持つ天体のため、重力影響値はmartian_moonほど上限に近づけない。
+	# さらに火星（gravity 60〜75）よりも意図的に緩めてある──地球から最も近く、
+	# 「最初の移民先」として火星より手前に置く設計（events.gd moon_0x系チェーン参照）の
+	# ため、重力順応さえ済めば定着しやすい入門天体として扱う（実際のスケール感〈月0.166G・
+	# 火星0.378G〉とは逆転するが、ゲームバランス上の意図的な簡略化。水星・火星も同様に
+	# 実測値そのままではなく難易度帯で決めている前例に倣う）。
+	# レゴリスの鉄・チタン分と極域永久影の水氷を反映し、水星ほど極端でない金属寄りの組成を想定。
+	"luna": {
+		"temp": [10, 25], "pressure": [85, 95], "gravity": [35, 50],
+		"radiation": [20, 35], "acid": [0, 5], "atmosphere_type": "vacuum", "thermal_leaning": "cold",
+		"composition_weights": {"metal": 0.35, "rock": 0.55, "ice": 0.1},
+	},
 	"mars": {
 		"temp": [30, 50], "pressure": [70, 85], "gravity": [60, 75],
 		## radiationの下限をevolved_species.gd ADAPTATIONS.radiation.threshold（30）未満に
@@ -161,7 +174,7 @@ const AXIS_CLASSES := {
 ## 未調査の既知天体id → AXIS_CLASSESのキー。discover_new_body()の群はswarm_id自体を
 ## AXIS_CLASSESキーとして直接参照する（"belt"・"earth_trojans"→"trojan"等はswarm呼び出し側で解決）。
 const AXIS_CLASS_BY_ID := {
-	"mercury": "mercury", "mars": "mars",
+	"mercury": "mercury", "luna": "luna", "mars": "mars",
 	"io": "jovian_inner", "ganymede": "jovian_outer", "callisto": "jovian_outer",
 	"janus": "jovian_outer", "epimetheus": "jovian_outer",
 	"mimas": "jovian_outer", "enceladus": "jovian_outer", "rhea": "jovian_outer",
@@ -196,7 +209,7 @@ const BODIES_TEMPLATE := [
 	},
 	{
 		"id": "chronos", "name": "地球圏（起点）", "orbit_radius": 150.0, "orbit_months": 12.0,
-		"status": "origin", "eu": 96, "purpose": "音", "explored": true, "has_trojans": true,
+		"status": "origin", "eu": 96, "purpose": "音", "explored": true, "has_trojans": true, "has_moons": true,
 		"info": "菌糸網は安定期。定常脈動を継続収集中。ここから胞子が各圏へ放出されている。",
 		# temp:0 ＝ species.md「ハビタブルゾーン（200〜350K、中心275K）から±75Kまでは影響値0」の
 		# 範囲内（実際の地球平均気温 約288K/15℃はこの範囲に収まる）。以前は5だったが、この式に
@@ -209,6 +222,14 @@ const BODIES_TEMPLATE := [
 		# 重力順応技術の研究状況に関わらずテラスフィアの重力軸を満たした扱いにし、
 		# 稼働中の施設群が生む汚染濃度にも十分な余裕を持たせる（is_natural_terasphere参照）。
 		"gravity_adapted": true, "terasphere_pollution_threshold": 50.0,
+		"moons": [
+			{
+				"id": "luna", "name": "月", "host_id": "chronos",
+				"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+				"info": "未調査。真空・低重力の衛星、極域に水氷を含むと推測される。",
+				"radius_km": 1737.4,
+			},
+		],
 	},
 	{
 		"id": "mars", "name": "火星", "orbit_radius": 190.0, "orbit_months": 22.6,
@@ -440,6 +461,9 @@ static func reset() -> void:
 ## get_orbit_months()の輸送日数計算には影響しない（moonにはorbit_monthsキーを持たせず、
 ## host_id経由で親惑星の実軌道に解決させるため）。
 const MOON_LAYOUT := {
+	"chronos": {
+		"luna": {"orbit_radius": 60.0, "orbit_months": 0.9},  # 実際の朔望月（約29.5日）にほぼ準拠
+	},
 	"mars": {
 		"phobos": {"orbit_radius": 45.0, "orbit_months": 0.4},
 		"deimos": {"orbit_radius": 70.0, "orbit_months": 0.9},

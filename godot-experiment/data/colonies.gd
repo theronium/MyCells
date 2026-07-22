@@ -13,15 +13,22 @@ const INITIAL_POP := 20.0
 const POP_CAP := 1000.0
 const BASE_GROWTH_RATE := 0.08         # 月あたり、株・適合率補正前
 const BASE_ENERGY_PER_POP := 0.05      # 個体あたりEU/月、株・適合率補正前
-const BASE_METAL_PER_POP := 0.02       # 個体あたり金属/月、株・適合率補正前
-const BASE_RARE_METAL_PER_POP := 0.008 # 個体あたりレアメタル/月、株・適合率補正前
+## missions.gd/habitation.gdへ金属・レアコストを導入した後の実プレイで、産出量が消費量を
+## 圧倒的に上回っていたため縮小（0.02→0.006・0.008→0.002）。当初（月・火星の序盤）は
+## 「足りないくらい」を狙った初期案の仮値──不足するとevents.gdのイベント報酬（先渡し分）と
+## 実際の採取の両方に意味が出る。
+const BASE_METAL_PER_POP := 0.006      # 個体あたり金属/月、株・適合率補正前
+const BASE_RARE_METAL_PER_POP := 0.002 # 個体あたりレアメタル/月、株・適合率補正前
 const TERRAFORM_PROGRESS_PER_MONTH := 0.6  # mod=1.0（適合率80%以上）時の月あたり進捗%
 
 var colonies: Dictionary = {}  # body_id -> {"species": [{key, label, population}, ...]}
 
 ## 初回派遣・増援どちらもこれで受ける。既にコロニーがあれば新規株を追加し、
 ## 既存株が再送されたらpopulationを合算する（丸ごと上書きはしない）。
-func start_colony(body_id: String, species_keys: Array, species_labels: Array) -> void:
+## pop：1株あたりの個体数（省略時INITIAL_POP＝通常の派遣ミッション1回ぶん）。
+## main.gdのニューゲーム初期配置（金星の耐久株・エウロパの代謝株）だけ、通常より
+## 大きい値を渡す（詳細はmain.gd側のコメント参照）。
+func start_colony(body_id: String, species_keys: Array, species_labels: Array, pop: float = INITIAL_POP) -> void:
 	if not colonies.has(body_id):
 		colonies[body_id] = {"species": []}
 	var species: Array = colonies[body_id].species
@@ -33,9 +40,9 @@ func start_colony(body_id: String, species_keys: Array, species_labels: Array) -
 				existing = entry
 				break
 		if existing != null:
-			existing.population += INITIAL_POP
+			existing.population += pop
 		else:
-			species.append({"key": key, "label": species_labels[i], "population": INITIAL_POP})
+			species.append({"key": key, "label": species_labels[i], "population": pop})
 
 func has_colony(body_id: String) -> bool:
 	return colonies.has(body_id)
@@ -71,14 +78,24 @@ func monthly_tick() -> void:
 
 			var compat: float = Compat.effective_compatibility(body, strain, entry)
 			var mod: float = Compat.production_modifier(compat)
+			var growth_mod: float = Compat.growth_modifier(compat)
 
-			entry.population = min(POP_CAP, entry.population * (1.0 + BASE_GROWTH_RATE * strain.growth_level * mod))
+			entry.population = clamp(
+				entry.population * (1.0 + BASE_GROWTH_RATE * strain.growth_level * growth_mod), 0.0, POP_CAP
+			)
 
 			total_energy += BASE_ENERGY_PER_POP * strain.energy_level * entry.population * mod * energy_mult
 			total_metal += BASE_METAL_PER_POP * strain.metal_level * entry.population * mod * metal_mult
 			total_rare_metal += BASE_RARE_METAL_PER_POP * strain.rare_metal_level * entry.population * mod * rare_metal_mult
 
 			status.append({"label": entry.label, "population": entry.population, "compat": compat})
+
+		# 群崩壊（Compat.growth_modifier()の20%未満）で個体数が実質ゼロまで減った株は
+		# コロニーから取り除く──0近くまで減った後もentry自体が残り続けると、一覧に
+		# 「個体数0の株」がいつまでも表示され続けてしまう（species_statusは上のappendで
+		# 既に今月分のスナップショットを取り終えているため、ここで消しても表示上の
+		# 消滅タイミングと矛盾しない）。
+		colony.species = colony.species.filter(func(e): return e.population > 1.0)
 
 		body["eu"] = roundi(total_energy)
 		body["metal"] = roundi(total_metal)

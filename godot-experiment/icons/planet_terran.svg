@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+	<defs>
+		<radialGradient id="terranSphere" cx="38%" cy="34%" r="75%">
+			<stop offset="0%" stop-color="#8FD3E8"/>
+			<stop offset="55%" stop-color="#2E7DB0"/>
+			<stop offset="100%" stop-color="#123A5C"/>
+		</radialGradient>
+		<clipPath id="terranClip">
+			<circle cx="48" cy="48" r="44"/>
+		</clipPath>
+	</defs>
+	<circle cx="48" cy="48" r="44" fill="url(#terranSphere)"/>
+	<g clip-path="url(#terranClip)" opacity="0.92">
+		<path d="M20 30 Q34 18 50 26 Q58 30 54 40 Q46 48 34 44 Q20 40 20 30Z" fill="#4F8F5B"/>
+		<path d="M52 52 Q68 46 78 56 Q80 68 68 74 Q54 76 50 66 Q48 58 52 52Z" fill="#6BA267"/>
+		<path d="M26 60 Q36 56 42 64 Q40 74 30 74 Q22 70 26 60Z" fill="#8C7248"/>
+	</g>
+	<circle cx="48" cy="48" r="44" fill="none" stroke="#0B2338" stroke-opacity="0.35" stroke-width="1.5"/>
+</svg>

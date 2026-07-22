@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://5lpwxlqnfqr5"
-path="res://.godot/imported/facility_purifier.svg-bbd99309388a0c6001be7ba1aeb46a25.ctex"
+uid="uid://dihotdvjfqagh"
+path="res://.godot/imported/planet_ringed.svg-4c8a57f57103bec5d66623c25eddf92f.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://icons/facility_purifier.svg"
-dest_files=["res://.godot/imported/facility_purifier.svg-bbd99309388a0c6001be7ba1aeb46a25.ctex"]
+source_file="res://icons/planet_ringed.svg"
+dest_files=["res://.godot/imported/planet_ringed.svg-4c8a57f57103bec5d66623c25eddf92f.ctex"]
 
 [params]
 

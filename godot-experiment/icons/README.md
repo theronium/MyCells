@@ -1,30 +1,111 @@
 # アイコン素材について
 
-## 施設アイコン（エリアグリッド、使用中）
+## 天体ポートレート（detail_panel.gdヘッダーで使用中）
 
-`FACILITY_ICON`（detail_panel.gd）は現在 **Material Symbols**（Google、**Apache License 2.0**、
-"Filled"スタイル）を使用している。塗りつぶしの太いシルエットで、20〜36pxの小サイズでの
-視認性を前提に設計されているため、下記「経緯」の問題を解消できた。
+`planet_terran.svg`（青い海＋緑の大陸）・`planet_rocky.svg`（月のような土色でクレーター）・
+`planet_ringed.svg`（環を持つ氷惑星）はKenney.nl等の配布物ではなく、Claudeが自作した
+オリジナルSVG（グラデーション球体＋クリップした模様）。外部ライセンスの制約は無い。
 
-| ファイル | 元アイコン名（Material Symbols） |
-|---|---|
-| facility_habitat.svg | home（塗りつぶし） |
-| facility_farm.svg | psychiatry（塗りつぶし） |
-| facility_power_plant.svg | bolt（塗りつぶし） |
-| facility_purifier.svg | compost（塗りつぶし） |
-| facility_stabilizer.svg | security（塗りつぶし。施設名も「安定化施設」→「治安機構」に変更） |
-| facility_comm_relay.svg | cell_tower（塗りつぶし） |
-| facility_shipyard.svg | anchor（塗りつぶし） |
-| facility_parliament.svg | account_balance（塗りつぶし、議事堂） |
+96x96 viewBoxで、軌道図の極小ドット（planet_dot.gd、直径10〜14px）向けではなく、
+detail_panel.gdの選択中天体ヘッダー（状態を色で示す必要がない箇所）への「肖像」用途。
+`show_body()`から`_update_portrait()`で天体IDに応じて出し分け（`chronos`→terran、
+`jupiter`/`saturn`/`uranus`/`neptune`→ringed、それ以外の調査済み単体天体→rocky、
+未調査・群は非表示）。画面での見た目は実機で確認済み。
 
-農場・浄化施設・安定化施設は当初agriculture/filter_alt/shieldを使っていたが、実機レビューで
-psychiatry/compost/securityに差し替え済み（旧選定は`git log`参照）。
+## UIアイコンフォント（施設バッジ・軌道図・衛星ビューリンク、使用中）── フォント化
 
-取得元：`https://cdn.jsdelivr.net/npm/@material-symbols/svg-400@{version}/outlined/{name}-fill.svg`
-（`@material-symbols/svg-400`はGoogleのMaterial Symbolsを個別SVGとして再配布するnpm
-パッケージ。ダウンロード後、`<svg>`タグに`fill="#fff"`を追加している──元ファイルは
-fill未指定＝SVG既定の黒のため）。ライセンス全文：
-<https://www.apache.org/licenses/LICENSE-2.0>
+施設バッジ（`FACILITY_ICON`、detail_panel.gd）・軌道図の天体ドット丸置き換え（`PLANET_ICON`
+/`GLOBE_ICON`/`MOON_ICON`/`SUNNY_ICON`/`ROCK_ICON`、orbit_map.gd）・衛星ビューリンクの
+アイコン（`ORBIT_ICON`、detail_panel.gd）は**アイコン画像ではなくフォントのグリフ**として
+描画している。`fonts/material_symbols_ui.ttf`は**Material Symbols**（Google、
+**Apache License 2.0**、"Filled"スタイル・weight 400）のグリフを、使用中の14個だけに
+絞ったサブセットフォント（3.2KB）。個別SVGダウンロード方式（旧）からの移行理由・作り方は
+以下。
+
+天体ドットの丸置き換え（`planet_dot.gd`の`dot_icon`、どのグリフを使うかは
+`orbit_map.gd`の`_dot_icon_for()`が天体ごとに決める）は土星だけ`ringed`という専用フラグ
+だったが、通常惑星・衛星ビュー中の衛星にも対象を広げた際、天体の種類ごとに描画側で
+分岐する汎用的な`dot_icon: String`（空なら従来通り丸のまま）に変更した。
+
+### 個別SVG方式をやめた理由
+
+Godotのテクスチャインポートは`.import`の`mipmaps/generate`が既定`false`で、これを
+アイコン追加のたびに手動でtrueに直す必要があった（下記「経緯」参照、二度踏んだ罠）。
+フォント描画はテクスチャのインポート設定に関係なく必要サイズで直接レンダリングされる
+ため、この手間が構造的に無くなる。副次的にファイルサイズも大きく減る
+（旧：SVG 8個で数KB、新：フォント1個3.2KB）。
+
+### 使用中のグリフとコードポイント
+
+| 用途 / キー | アイコン名（Material Symbols） | コードポイント |
+|---|---|---|
+| facility: habitat | home | U+E9B2 |
+| facility: farm | psychiatry | U+E123 |
+| facility: power_plant | bolt | U+EA0B |
+| facility: purifier | compost | U+E761 |
+| facility: stabilizer（施設名も「安定化施設」→「治安機構」に変更） | security | U+E32A |
+| facility: comm_relay | cell_tower | U+EBBA |
+| facility: shipyard | anchor | U+F1CD |
+| facility: parliament（議事堂） | account_balance | U+E84F |
+| 軌道図: 土星の丸置き換え | planet | U+F387 |
+| 軌道図: 通常惑星・準惑星の丸置き換え（群を除く） | public | U+E80B |
+| 軌道図: 衛星ビュー中の全衛星の丸置き換え | dark_mode | U+E51C |
+| 軌道図: 太陽の丸置き換え（惑星ビュー中心の丸は対象外） | brightness_7 | U+E3AC |
+| 軌道図: 群（小惑星帯・トロヤ群）の丸置き換え | change_history | U+E86B |
+| 衛星ビューリンク（Header/MoonViewIcon、detail_panel.gd） | orbit | U+F426 |
+
+コードポイントは新（Material Symbols）と旧（Material Icons、2020年頃で更新停止した
+旧世代アイコンフォント）で異なるものがある（例：homeは旧e88a／新e9b2）ため、必ず
+`variablefont/*.codepoints`（下記リポジトリ）側の値を使うこと。GDScript側は
+`""`のような`\uXXXX`エスケープでグリフ文字を埋め込んでいる（コードエディタ上では
+未割当のPrivate Use Area文字のため何も表示されず、空文字に見えるが正常）。
+
+環天体の丸置き換えは当初orbitアイコン（U+F426、輪が複数）を試したが、実機レビューで
+「輪が1本のplanetアイコンの方が土星のシルエットとして分かりやすい」となりplanet
+（U+F387）に差し替え済み。外したorbitは後日、衛星ビューリンクのアイコンとして
+再利用した（「複数の衛星を見る」の意味に合うため）。
+
+通常惑星・衛星の丸置き換えでは、globe系（globe/globe_asia/globe_uk等）・moon系
+（bedtime/moon_stars/nightlight等）とも候補が複数あったが、直径14〜18px程度のドットでは
+字面の差が読み取れずカテゴリが増えるだけで視認性が下がると判断し、カテゴリごとに1種類
+（通常惑星=public、衛星=dark_mode）へ絞った。天体の状態（定着状況）は引き続き
+`dot_color`（アイコンの塗り色）で表現するため、アイコンの種類自体は「土星／通常惑星／
+衛星／太陽／群」というカテゴリの識別にのみ使う。
+
+太陽は当初sunny（U+E81A）を使ったが、実機レビューで「何か違う」との指摘を受け
+brightness_7（U+E3AC）に差し替えた。群（小惑星帯・トロヤ群）は不定形な岩の集まりを
+表すため、rock/asteroidという名前のアイコンはMaterial Symbolsに無く、代わりに単純な
+三角形change_history（U+E86B）を採用した──不定形の岩を厳密に描くより、丸・globe・
+moonと明確に見分けが付く単純な多角形形状の方が小サイズでの視認性を優先する
+この方針（上記）に合う。
+
+### サブセットフォントの作り方（アイコン追加時の再生成手順）
+
+ソースは<https://github.com/google/material-design-icons>
+（`variablefont/MaterialSymbolsOutlined[FILL,GRAD,opsz,wght].ttf`、10.6MB、
+FILL/GRAD/opsz/wght可変軸を持つ全アイコン込みのバリアブルフォント。同ライセンス
+Apache 2.0）。ローカルの`fonttools`（`pip install fonttools`、`pyftsubset`含む）で
+以下の2段階に絞り込む。
+
+```sh
+# 1. 可変軸をFilled/weight400の静的インスタンスに固定
+python -m fontTools.varLib.instancer \
+  "MaterialSymbolsOutlined[FILL,GRAD,opsz,wght].ttf" \
+  FILL=1 GRAD=0 opsz=24 wght=400 \
+  -o symbols_filled_static.ttf
+
+# 2. 使用中コードポイントだけにサブセット化
+python -m fontTools.subset symbols_filled_static.ttf \
+  --unicodes=U+e84f,U+f1cd,U+ea0b,U+e761,U+e9b2,U+e123,U+e32a,U+ebba,U+f387,U+f426,U+e80b,U+e51c,U+e3ac,U+e86b \
+  --output-file=material_symbols_ui.ttf \
+  --layout-features='' --no-hinting --desubroutinize \
+  --name-IDs='' --drop-tables+=STAT
+```
+
+アイコンを追加する場合は`--unicodes`にコードポイントを足して再生成し、
+`fonts/material_symbols_ui.ttf`を上書き→Godotエディタを一度開くか
+`--headless --editor --quit-after 60 --path .`で再インポートする
+（新規ファイル・変更ファイルは`.import`が無いか古いと読み込めないため）。
 
 ## 環境軸アイコン（未使用）
 

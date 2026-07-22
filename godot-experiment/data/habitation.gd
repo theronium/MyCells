@@ -14,30 +14,39 @@ const HABITAT_POPULATION_CAPACITY := 100.0
 ## label：表示名。requires_tech：Research.level_of(tech_id)>0が建設条件（""は常時可）。
 ## cost/upkeep：EU一括（建設）＋月次継続コスト。pollution_per_month/pollution_reduction_
 ## per_month/stability_per_month：monthly_tick()が使う効果値。
+## metal_cost/rare_cost：金属・レアメタルコスト（missions.gd MIGRATE_METAL_COST等と同じ
+## 初期案の仮値）。「建物：中金属・小レア」（ジオデシックドームの「中・中」・移民船/
+## コスモシェルの「大・大」より軽い）の帯に収まるよう、EU costにおおむね比例させた。
 const FACILITIES := {
 	"habitat": {
 		"label": "居住区", "requires_tech": "migrant_ship",
 		"cost": 3000.0, "upkeep": 15.0, "pollution_per_month": 1.0,
+		"metal_cost": 90.0, "rare_cost": 15.0,
 	},
 	"farm": {
 		"label": "農場", "requires_tech": "migrant_ship",
 		"cost": 2500.0, "upkeep": 10.0,
+		"metal_cost": 60.0, "rare_cost": 10.0,
 	},
 	"power_plant": {
 		"label": "発電所", "requires_tech": "migrant_ship",
 		"cost": 2500.0, "upkeep": 10.0, "pollution_per_month": 1.0,
+		"metal_cost": 60.0, "rare_cost": 10.0,
 	},
 	"purifier": {
 		"label": "浄化施設", "requires_tech": "migrant_ship",
 		"cost": 3000.0, "upkeep": 15.0, "pollution_reduction_per_month": 6.0,
+		"metal_cost": 90.0, "rare_cost": 15.0,
 	},
 	"stabilizer": {
 		"label": "治安機構", "requires_tech": "migrant_ship",
 		"cost": 3000.0, "upkeep": 15.0, "stability_per_month": 4.0,
+		"metal_cost": 90.0, "rare_cost": 15.0,
 	},
 	"comm_relay": {
 		"label": "通信中継施設", "requires_tech": "migrant_ship",
 		"cost": 3000.0, "upkeep": 15.0,
+		"metal_cost": 90.0, "rare_cost": 15.0,
 	},
 	## missions.gd「造船所（近い方から出発）」：この天体を経由地として、目的地に
 	## 最も近い出発点をEarthと自動比較する（詳細はMissions.calc_travel_days参照）。
@@ -45,6 +54,7 @@ const FACILITIES := {
 	"shipyard": {
 		"label": "造船所", "requires_tech": "migrant_ship",
 		"cost": 3500.0, "upkeep": 15.0,
+		"metal_cost": 110.0, "rare_cost": 20.0,
 	},
 	## 議会：人間居住地に社会・政治制度が無いのは不自然という判断から追加。治安機構
 	## （物理的な緩和策）とは別枠の「統治の正統性」による政情値の直接的な引き上げとして、
@@ -52,12 +62,18 @@ const FACILITIES := {
 	"parliament": {
 		"label": "議会", "requires_tech": "migrant_ship",
 		"cost": 6000.0, "upkeep": 25.0, "stability_per_month": 10.0,
+		"metal_cost": 180.0, "rare_cost": 30.0,
 	},
 }
 
 const GEODESIC_COST := 4000.0
 const GEODESIC_UPKEEP := 20.0
 const COSMO_SHELL_UPKEEP := 200.0
+## ジオデシックドームは「金属・レアとも中」。コスモシェルは天体全体を覆う分、
+## 下のcosmo_shell_metal/rare_cost()がこの単価にエリア数を掛けて自然に「大・大」になる
+## （EU側のGEODESIC_COST×area_count×COSMO_SHELL_DISCOUNTと同じ考え方）。
+const GEODESIC_METAL_COST := 100.0
+const GEODESIC_RARE_COST := 30.0
 
 ## research.gd・missions.gdと同じ「コストは即時徴収・完了は日数待ち」パターン（tick_day()参照）。
 ## 以前は建設ボタンを押した瞬間に即完成していたが、研究・派遣・移民は全部日数がかかる中で
@@ -76,6 +92,14 @@ const COSMO_SHELL_DISCOUNT := 0.85
 func cosmo_shell_cost(body_id: String) -> float:
 	var area_count: int = Bodies.area_count(Bodies.find_body(body_id))
 	return GEODESIC_COST * float(area_count) * COSMO_SHELL_DISCOUNT
+
+func cosmo_shell_metal_cost(body_id: String) -> float:
+	var area_count: int = Bodies.area_count(Bodies.find_body(body_id))
+	return GEODESIC_METAL_COST * float(area_count) * COSMO_SHELL_DISCOUNT
+
+func cosmo_shell_rare_cost(body_id: String) -> float:
+	var area_count: int = Bodies.area_count(Bodies.find_body(body_id))
+	return GEODESIC_RARE_COST * float(area_count) * COSMO_SHELL_DISCOUNT
 
 ## body_id -> {cosmo_shell: bool, areas: Array, population: float, stability: float}。
 ## areasの各要素は{structure: ""|"geodesic", facility: ""|FACILITIES.keys()}の2層構造――
@@ -226,12 +250,12 @@ func can_build_geodesic_at(body_id: String, area_index: int) -> bool:
 		return false
 	if in_progress.has(_area_build_key(body_id, area_index, "geodesic")):
 		return false
-	return Economy.total_eu >= GEODESIC_COST
+	return Economy.can_afford(GEODESIC_COST, GEODESIC_METAL_COST, GEODESIC_RARE_COST)
 
 func build_geodesic_at(body_id: String, area_index: int) -> bool:
 	if not can_build_geodesic_at(body_id, area_index):
 		return false
-	if not Economy.spend(GEODESIC_COST):
+	if not Economy.spend_all(GEODESIC_COST, GEODESIC_METAL_COST, GEODESIC_RARE_COST):
 		return false
 	in_progress[_area_build_key(body_id, area_index, "geodesic")] = {
 		"body_id": body_id, "kind": "geodesic", "area_index": area_index,
@@ -264,13 +288,13 @@ func can_build_at(body_id: String, area_index: int, facility_key: String) -> boo
 		return false
 	if in_progress.has(_area_build_key(body_id, area_index, "facility")):
 		return false
-	return Economy.total_eu >= float(spec.cost)
+	return Economy.can_afford(float(spec.cost), float(spec.get("metal_cost", 0.0)), float(spec.get("rare_cost", 0.0)))
 
 func build_at(body_id: String, area_index: int, facility_key: String) -> bool:
 	if not can_build_at(body_id, area_index, facility_key):
 		return false
 	var spec: Dictionary = FACILITIES[facility_key]
-	if not Economy.spend(float(spec.cost)):
+	if not Economy.spend_all(float(spec.cost), float(spec.get("metal_cost", 0.0)), float(spec.get("rare_cost", 0.0))):
 		return false
 	in_progress[_area_build_key(body_id, area_index, "facility")] = {
 		"body_id": body_id, "kind": "facility", "area_index": area_index,
@@ -294,12 +318,16 @@ func can_build_cosmo_shell(body_id: String) -> bool:
 		return false
 	if in_progress.has(_cosmo_shell_build_key(body_id)):
 		return false
-	return Economy.total_eu >= cosmo_shell_cost(body_id)
+	return Economy.can_afford(
+		cosmo_shell_cost(body_id), cosmo_shell_metal_cost(body_id), cosmo_shell_rare_cost(body_id)
+	)
 
 func build_cosmo_shell(body_id: String) -> bool:
 	if not can_build_cosmo_shell(body_id):
 		return false
-	if not Economy.spend(cosmo_shell_cost(body_id)):
+	if not Economy.spend_all(
+		cosmo_shell_cost(body_id), cosmo_shell_metal_cost(body_id), cosmo_shell_rare_cost(body_id)
+	):
 		return false
 	in_progress[_cosmo_shell_build_key(body_id)] = {
 		"body_id": body_id, "kind": "cosmo_shell", "area_index": -1,
@@ -358,6 +386,24 @@ func add_population(body_id: String, amount: float) -> void:
 	var zone: Dictionary = get_zone(body_id)
 	zone.population = min(population_capacity(body_id), zone.population + amount)
 	zone_changed.emit(body_id)
+
+## 月次のEU維持費合計。FACILITIES[key].upkeep・GEODESIC_UPKEEP・COSMO_SHELL_UPKEEPは
+## データとしては元々存在していたが、どこからも参照されておらず実質無料だった
+## （建てた後は収入だけが積み上がり続け、特にテラフォーミングの完了待ちのように
+## プレイヤー操作が無い期間にEU・金属・レアが使い道なく溜まり続ける一因になっていた）。
+## economy.gd monthly_tick()がこれを月次収入から差し引く。
+func total_upkeep() -> float:
+	var sum: float = 0.0
+	for body_id in zones.keys():
+		var zone: Dictionary = zones[body_id]
+		if zone.cosmo_shell:
+			sum += COSMO_SHELL_UPKEEP
+		for a in zone.areas:
+			if a.structure == "geodesic":
+				sum += GEODESIC_UPKEEP
+			if a.facility != "":
+				sum += float(FACILITIES[a.facility].get("upkeep", 0.0))
+	return sum
 
 ## 月次の汚染濃度・政情値増減（habitation.md「汚染濃度」「政情値」）。信仰度／感応度の
 ## ミスマッチ（culture.md連携）は将来拡張のため未実装。バランスは初期案の仮値。

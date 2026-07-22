@@ -9,6 +9,7 @@ signal request_survey(body: Dictionary)
 signal request_dispatch(body: Dictionary)
 signal request_moon_view(planet_id: String)
 
+@onready var portrait: TextureRect = $Margin/RootVBox/Header/Portrait
 @onready var title_label: Label = $Margin/RootVBox/Header/Title
 @onready var close_button: Button = $Margin/RootVBox/Header/CloseButton
 @onready var swarm_back_link: LinkButton = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/SwarmBackLink
@@ -22,7 +23,9 @@ signal request_moon_view(planet_id: String)
 @onready var habitation_section: VBoxContainer = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/HabitationSection
 @onready var area_section: VBoxContainer = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/AreaSection
 @onready var action_button: LinkButton = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/Action
-@onready var moons_list: VBoxContainer = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/MoonsList
+@onready var moon_view_group: HBoxContainer = $Margin/RootVBox/Header/MoonViewGroup
+@onready var moon_view_icon: Control = $Margin/RootVBox/Header/MoonViewGroup/MoonViewIcon
+@onready var moon_view_link: LinkButton = $Margin/RootVBox/Header/MoonViewGroup/MoonViewLink
 @onready var right_scroll: ScrollContainer = $Margin/RootVBox/Columns/RightScroll
 @onready var discovered_list: VBoxContainer = $Margin/RootVBox/Columns/RightScroll/DiscoveredList
 @onready var area_popup: PopupPanel = $AreaPopup
@@ -33,10 +36,36 @@ signal request_moon_view(planet_id: String)
 
 func _ready() -> void:
 	UiStyle.style_link(action_button)
+	UiStyle.style_link(moon_view_link)
 	close_button.pressed.connect(func(): visible = false)
 	area_popup.wrap_controls = true
 	area_popup_close.pressed.connect(area_popup.hide)
 	UiStyle.style_link(swarm_back_link)
+	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	moon_view_icon.set_glyph(UI_ICON_FONT, ORBIT_ICON, UiStyle.LINK_COLOR, 16.0)
+
+## 天体1つ分の「肖像」画像。icons/README.md「天体ポートレート」参照（自作SVG、外部ライセンス無し）。
+## 未調査（body.explored == false）は見た目が分からないので出さない。群（小惑星帯・トロヤ群）は
+## 単一の球体ではなく天体の集まりのため対象外。
+const PLANET_PORTRAIT := {
+	"terran": preload("res://icons/planet_terran.svg"),
+	"rocky": preload("res://icons/planet_rocky.svg"),
+	"ringed": preload("res://icons/planet_ringed.svg"),
+}
+const PORTRAIT_ARCHETYPE_BY_ID := {
+	"chronos": "terran",
+	"jupiter": "ringed", "saturn": "ringed", "uranus": "ringed", "neptune": "ringed",
+}
+
+func _update_portrait(body: Dictionary) -> void:
+	if not body.get("explored", false) or Bodies.is_swarm(body.id):
+		portrait.visible = false
+		return
+	var archetype: String = PORTRAIT_ARCHETYPE_BY_ID.get(body.id, "rocky")
+	portrait.texture = PLANET_PORTRAIT[archetype]
+	portrait.visible = true
 
 const STATUS_TEXT := {
 	"healthy": "定常稼働",
@@ -51,6 +80,7 @@ var _current_body: Dictionary = {}
 
 func show_body(body: Dictionary) -> void:
 	_current_body = body
+	_update_portrait(body)
 	title_label.text = body.name
 	status_label.text = STATUS_TEXT.get(body.status, "情報")
 	status_label.add_theme_color_override("font_color", Bodies.STATUS_COLOR.get(body.status, Color.WHITE))
@@ -133,6 +163,19 @@ func _objective_hint(body: Dictionary) -> String:
 		return ""
 	return "🎯 現在の目標：%s\n%s\n\n" % [active.title, active.body]
 
+## ボタン文言用のコスト表記。EUは常に表示、金属・レアはコストが0より大きい時だけ
+## 追記する（「無」のコストまで毎回「⛏️0」と出すと調査船・派遣のような軽量ミッションの
+## 文言が冗長になるため）。overlay_panel.gd/main.gdの資源表示と同じ絵文字（⛏️金属・💎レア）を再利用。
+func _cost_text(eu: float, metal: float = 0.0, rare: float = 0.0) -> String:
+	## ⚡はmain.gd/detail_panel.gdの他のEU表示（eu_label）と同じ絵文字。ここだけ「EU」の
+	## 文字のみだと、⛏️金属・💎レアと並んだ時にEUだけアイコンが無いように見えていた。
+	var text := "⚡%d EU" % int(eu)
+	if metal > 0.0:
+		text += "・⛏️%d" % int(metal)
+	if rare > 0.0:
+		text += "・💎%d" % int(rare)
+	return text
+
 func _update_action_button(body: Dictionary) -> void:
 	var mission = _active_mission_for(body.id)
 	if mission != null:
@@ -143,10 +186,22 @@ func _update_action_button(body: Dictionary) -> void:
 		return
 
 	action_button.disabled = false
+	var survey_cost: String = _cost_text(Missions.SURVEY_COST, Missions.SURVEY_METAL_COST, Missions.SURVEY_RARE_COST)
+	var dispatch_cost: String = _cost_text(Missions.DISPATCH_COST, Missions.DISPATCH_METAL_COST, Missions.DISPATCH_RARE_COST)
+	## 派遣（菌を送る／増援を送る）はここでは押すと菌選択画面（overlay_panel.gdの
+	## SpinBox）を開くだけで、その場ではまだ資源を消費しない（実際の残高判定・不足時の
+	## 無効化はそちら側で行う）。一方、調査船は押した瞬間にMissions.start_survey()が
+	## 即座に資源を消費するため、ここで先にEconomy.can_afford()を見て無効化しないと
+	## 「押してもカウントダウンが始まらず資源も減らない」無言の失敗になる
+	## （overlay_panel.gd _update_dispatch_confirm()と同じ理由）。
+	var can_afford_survey: bool = Economy.can_afford(Missions.SURVEY_COST, Missions.SURVEY_METAL_COST, Missions.SURVEY_RARE_COST)
 	if Bodies.is_swarm(body.id):
-		action_button.text = "発｜調査船を送る・新規発見（%d EU・%d日）" % [
-			int(Missions.SURVEY_COST), Missions.calc_travel_days(body)
+		action_button.text = "発｜調査船を送る・新規発見（%s・%d日）" % [
+			survey_cost, Missions.calc_travel_days(body)
 		]
+		if not can_afford_survey:
+			action_button.text += "（資源不足）"
+			action_button.disabled = true
 		action_button.visible = true
 		_bind_action(request_survey)
 		return
@@ -155,21 +210,24 @@ func _update_action_button(body: Dictionary) -> void:
 	# （固体面が無いだけで、衛星ビューでの個別開拓と並行して運用可能。衛星ビューへの導線は
 	# _update_moon_view_button()が別途出す）。
 	if not body.get("explored", true):
-		action_button.text = "調査船を送る（%d EU・%d日）" % [
-			int(Missions.SURVEY_COST), Missions.calc_travel_days(body)
+		action_button.text = "調査船を送る（%s・%d日）" % [
+			survey_cost, Missions.calc_travel_days(body)
 		]
+		if not can_afford_survey:
+			action_button.text += "（資源不足）"
+			action_button.disabled = true
 		action_button.visible = true
 		_bind_action(request_survey)
 	elif not Bodies.COLONIZED_STATUSES.has(body.status):
-		action_button.text = "菌を送る（1株あたり%d EU・%d日）" % [
-			int(Missions.DISPATCH_COST), Missions.calc_travel_days(body)
+		action_button.text = "菌を送る（1株あたり%s・%d日）" % [
+			dispatch_cost, Missions.calc_travel_days(body)
 		]
 		action_button.visible = true
 		_bind_action(request_dispatch)
 	else:
 		# 定着済みでも、別株の追加や既存株の増強のために引き続き派遣できる
-		action_button.text = "増援を送る（1株あたり%d EU・%d日）" % [
-			int(Missions.DISPATCH_COST), Missions.calc_travel_days(body)
+		action_button.text = "増援を送る（1株あたり%s・%d日）" % [
+			dispatch_cost, Missions.calc_travel_days(body)
 		]
 		action_button.visible = true
 		_bind_action(request_dispatch)
@@ -348,9 +406,11 @@ func _gauge_color_at(t: float) -> Color:
 ## 色付き円バッジ＋中央の白アイコン、というペアを1つのControlとして組み立てる
 ## （エリア施設セルで使う）。badge_sizeが円の直径、icon_sizeがその中に収めるアイコンの
 ## 一辺。円は小さくても潰れない「色の塊」として一次シグナル、アイコン形状は二次シグナル。
-## game-icons.netの細い線画は太らせられず読みにくかったため、太い塗りつぶしシルエットの
-## Material Symbols "Filled"スタイルに差し替えた経緯がある（icons/README.md参照）。
-func _make_icon_badge(icon_texture: Texture2D, badge_color: Color, badge_size: int, icon_size: int) -> Control:
+## Material Symbols "Filled"のグリフをフォント（fonts/material_symbols_facility.ttf）
+## として直接描画する（icons/README.md「アイコンのフォント化」参照）。以前はSVGテクスチャ
+## だったが、フォント描画はテクスチャの.import側mipmaps/generate設定に依存せず必要サイズで
+## 自動レンダリングされるため、小サイズでのジャギー対策が丸ごと不要になった。
+func _make_icon_badge(icon_char: String, badge_color: Color, badge_size: int, icon_size: int) -> Control:
 	var badge := Panel.new()
 	badge.custom_minimum_size = Vector2(badge_size, badge_size)
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -359,16 +419,15 @@ func _make_icon_badge(icon_texture: Texture2D, badge_color: Color, badge_size: i
 	badge_box.set_corner_radius_all(badge_size / 2)
 	badge.add_theme_stylebox_override("panel", badge_box)
 
-	var icon := TextureRect.new()
-	icon.texture = icon_texture
+	var icon := Label.new()
+	icon.text = icon_char
 	icon.custom_minimum_size = Vector2(icon_size, icon_size)
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# 元SVGは48x48/512x512等で書き出されており、これを20px前後まで大きく縮小して描く。
-	# ミップマップ無しのLinearだと縮小時にジャギーが出るため、ミップマップ付きを明示する
-	# （icons/*.svg.importのmipmaps/generateも合わせてtrueにしてある）。
-	icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	icon.add_theme_font_override("font", UI_ICON_FONT)
+	icon.add_theme_font_size_override("font_size", icon_size)
+	icon.add_theme_color_override("font_color", Color.WHITE)
 	badge.add_child(icon)
 	_anchor_center(icon, icon_size)
 
@@ -525,7 +584,9 @@ func _update_habitation_section(body: Dictionary) -> void:
 		_migrate_button.text = "移民船移動中（残り%d日）" % migrate_mission.days_left
 		_migrate_button.disabled = true
 	else:
-		_migrate_button.text = "移民船を送る（%d EU）" % int(Missions.MIGRATE_COST)
+		_migrate_button.text = "移民船を送る（%s）" % _cost_text(
+			Missions.MIGRATE_COST, Missions.MIGRATE_METAL_COST, Missions.MIGRATE_RARE_COST
+		)
 		_migrate_button.disabled = not Habitation.can_migrate(body_id)
 	for connection in _migrate_button.pressed.get_connections():
 		_migrate_button.pressed.disconnect(connection.callable)
@@ -539,17 +600,24 @@ func _update_habitation_section(body: Dictionary) -> void:
 ## テラスフィアのみ／無）を枠色で示し、稼働中の施設があれば短縮した2文字を表示する。
 ## クリックすると建設用のポップアップを開く（_open_area_popup）。
 const AREA_GRID_COLUMNS := 4
-## Material Symbols "Filled"（Google、Apache 2.0）。game-icons.netの細い線画アイコンは
-## このサイズだと太らせられず読みにくいままだったため差し替えた（icons/README.md参照）。
+## Material Symbols "Filled"（Google、Apache 2.0）をサブセット化したフォント
+## （fonts/material_symbols_ui.ttf、詳細はicons/README.md参照）のグリフ文字。施設バッジ・
+## 衛星ビューリンクのアイコンで共用する。コードポイントは公式のvariablefont/*.codepoints
+## から取得（新旧のMaterial Icons/Symbolsで一部codepointが異なるため、必ずMaterial Symbols
+## 側の値を使うこと。例：home=e9b2 ≠ 旧Material Iconsのe88a）。
+const UI_ICON_FONT := preload("res://fonts/material_symbols_ui.ttf")
+## 衛星ビューリンク（Header/MoonViewIcon）用。輪が複数あるorbitの方が「衛星群を見る」の
+## 意味に合うため、土星の丸置き換え（planet_dot.gd、輪1本のplanet）とは別のグリフを使う。
+const ORBIT_ICON := ""  # Material Symbols "orbit"
 const FACILITY_ICON := {
-	"habitat": preload("res://icons/facility_habitat.svg"),
-	"farm": preload("res://icons/facility_farm.svg"),
-	"power_plant": preload("res://icons/facility_power_plant.svg"),
-	"purifier": preload("res://icons/facility_purifier.svg"),
-	"stabilizer": preload("res://icons/facility_stabilizer.svg"),
-	"comm_relay": preload("res://icons/facility_comm_relay.svg"),
-	"shipyard": preload("res://icons/facility_shipyard.svg"),
-	"parliament": preload("res://icons/facility_parliament.svg"),
+	"habitat": "",      # home
+	"farm": "",         # psychiatry
+	"power_plant": "",  # bolt
+	"purifier": "",     # compost
+	"stabilizer": "",   # security
+	"comm_relay": "",   # cell_tower
+	"shipyard": "",     # anchor
+	"parliament": "",   # account_balance
 }
 ## 施設個別ではなく機能カテゴリ単位で色分けする（8色は隣接セルで見分けにくいため）。
 ## habitation.md「施設（エリア＝建物スロット）」の分類に沿って4群にまとめた。
@@ -610,7 +678,11 @@ func _update_area_section(body: Dictionary) -> void:
 			_area_cosmo_shell_button.text = "コスモシェル建設中（残り%d日）" % int(building.days_left)
 			_area_cosmo_shell_button.disabled = true
 		else:
-			_area_cosmo_shell_button.text = "コスモシェルを建設（%d EU）" % int(Habitation.cosmo_shell_cost(body_id))
+			_area_cosmo_shell_button.text = "コスモシェルを建設（%s）" % _cost_text(
+				Habitation.cosmo_shell_cost(body_id),
+				Habitation.cosmo_shell_metal_cost(body_id),
+				Habitation.cosmo_shell_rare_cost(body_id)
+			)
 			_area_cosmo_shell_button.disabled = not Habitation.can_build_cosmo_shell(body_id)
 			_area_cosmo_shell_button.pressed.connect(func():
 				Habitation.build_cosmo_shell(body_id)
@@ -625,8 +697,8 @@ func _update_area_section(body: Dictionary) -> void:
 
 		# バッジは施設アイコン用の色付き円（_make_icon_badge）。ボタン自身の背景・枠は
 		# _style_area_cell()が状態色で塗るため、バッジは常にColor.WHITEでダミー生成しておき、
-		# 実際のテクスチャ・色は_style_area_cell()側で毎回上書きする。
-		var badge := _make_icon_badge(null, Color.WHITE, 36, 22)
+		# 実際のグリフ・色は_style_area_cell()側で毎回上書きする。
+		var badge := _make_icon_badge("", Color.WHITE, 36, 22)
 		cell.add_child(badge)
 		_anchor_center(badge, 36)
 		_area_cell_badges.append(badge)
@@ -677,8 +749,8 @@ func _style_area_cell(cell: Button, badge: Control, body_id: String, area_index:
 	else:
 		badge.visible = area.facility != ""
 		if area.facility != "":
-			var icon: TextureRect = badge.get_child(0)
-			icon.texture = FACILITY_ICON.get(area.facility)
+			var icon: Label = badge.get_child(0)
+			icon.text = FACILITY_ICON.get(area.facility)
 			var group: String = FACILITY_GROUP.get(area.facility, "")
 			var badge_box: StyleBoxFlat = badge.get_theme_stylebox("panel")
 			badge_box.bg_color = FACILITY_GROUP_COLOR.get(group, Color(0.4, 0.4, 0.4))
@@ -728,7 +800,10 @@ func _open_area_popup(body_id: String, area_index: int) -> void:
 			area_popup_status.text = "テラスフィアではない環境"
 
 	if not Habitation.area_has_terasphere(body_id, area_index):
-		var geo_btn := UiStyle.make_link("ジオデシックドームを建設（%d EU）" % int(Habitation.GEODESIC_COST))
+		var geo_cost: String = _cost_text(
+			Habitation.GEODESIC_COST, Habitation.GEODESIC_METAL_COST, Habitation.GEODESIC_RARE_COST
+		)
+		var geo_btn := UiStyle.make_link("ジオデシックドームを建設（%s）" % geo_cost)
 		geo_btn.disabled = not Habitation.can_build_geodesic_at(body_id, area_index)
 		geo_btn.pressed.connect(func():
 			Habitation.build_geodesic_at(body_id, area_index)
@@ -755,7 +830,10 @@ func _open_area_popup(body_id: String, area_index: int) -> void:
 				FACILITY_ICON.get(facility_key), FACILITY_GROUP_COLOR.get(group, Color(0.4, 0.4, 0.4)), 20, 13
 			))
 
-			var btn := UiStyle.make_link("%sを建設（%d EU）" % [spec.label, int(spec.cost)])
+			var facility_cost: String = _cost_text(
+				spec.cost, float(spec.get("metal_cost", 0.0)), float(spec.get("rare_cost", 0.0))
+			)
+			var btn := UiStyle.make_link("%sを建設（%s）" % [spec.label, facility_cost])
 			btn.disabled = not Habitation.can_build_at(body_id, area_index, facility_key)
 			btn.pressed.connect(func():
 				Habitation.build_at(body_id, area_index, facility_key)
@@ -780,8 +858,8 @@ func _geodesic_disabled_reason(body_id: String) -> String:
 		return "（要：菌類コロニーの定着）"
 	if Research.level_of("geodesic_dome") <= 0:
 		return "（要：技術ツリーで「ジオデシックドーム」を研究）"
-	if Economy.total_eu < Habitation.GEODESIC_COST:
-		return "（EU不足）"
+	if not Economy.can_afford(Habitation.GEODESIC_COST, Habitation.GEODESIC_METAL_COST, Habitation.GEODESIC_RARE_COST):
+		return "（EU・金属・レアのいずれかが不足）"
 	return ""
 
 func _clear_container(container: VBoxContainer) -> void:
@@ -789,27 +867,23 @@ func _clear_container(container: VBoxContainer) -> void:
 		container.remove_child(child)
 		child.queue_free()
 
-## _process()からの定期refresh()（0.3秒おき、main.gd参照）のたびにボタンを
-## 破棄→再作成していると、クリックのpress〜release の間にたまたま再作成が挟まった場合
-## リリースイベントの受け手が消えてしまい「押したのに反応しない」状態になる。
-## 生成は初回だけにし、以降はテキスト・バインドの更新のみで済ませることでこれを避ける。
-var _moon_view_button: LinkButton = null
-
+## 衛星ビューへのリンクはヘッダー（天体名の右）に常設ノードとして置く。以前はLeftColumn
+## 最下部のMoonsListに動的生成していたが、環境・管理区域・エリアグリッド等の下まで
+## スクロールしないと見えず「衛星に用がある時に下まで行くのが手間」という指摘があったため、
+## 天体名を見た瞬間に押せる位置（ヘッダー内）へ移した。
 func _update_moon_view_button(body: Dictionary) -> void:
 	if not body.get("has_moons", false):
-		moons_list.visible = false
+		moon_view_group.visible = false
 		return
 
-	moons_list.visible = true
-	if _moon_view_button == null:
-		_moon_view_button = UiStyle.make_link("")
-		moons_list.add_child(_moon_view_button)
-
+	moon_view_group.visible = true
 	var planet_id: String = body.id
-	_moon_view_button.text = "衛星ビューを見る（%d件）→" % body.get("moons", []).size()
-	for connection in _moon_view_button.pressed.get_connections():
-		_moon_view_button.pressed.disconnect(connection.callable)
-	_moon_view_button.pressed.connect(func(): request_moon_view.emit(planet_id))
+	## 末尾に→を付けていた頃は、ヘッダーの間隔が狭いとCloseButton（✕）を指しているように
+	## 見える指摘があったため、矢印無しの表記にした（Header側にも間隔を追加済み）。
+	moon_view_link.text = "衛星ビュー（%d件）" % body.get("moons", []).size()
+	for connection in moon_view_link.pressed.get_connections():
+		moon_view_link.pressed.disconnect(connection.callable)
+	moon_view_link.pressed.connect(func(): request_moon_view.emit(planet_id))
 
 ## discovered_list（群の発見リスト）を描画する。_update_moon_view_button()と同じ理由で、
 ## 行（ボタン含む）は初回だけ作り、以降は中身の更新のみにして定期refresh()によるクリック

@@ -110,9 +110,13 @@ func _add_label(text: String, wrap: bool = false) -> Label:
 func show_economy() -> void:
 	header_title.text = "収支一覧"
 	_clear_content()
-	var m: float = Economy.monthly_income()
+	var production: float = Economy.monthly_income()
+	var upkeep: float = Habitation.total_upkeep()
+	var net: float = Economy.net_monthly_eu()
 	_add_label("総EU：%d" % int(Economy.total_eu))
-	_add_label("月次収支：%s%d/月" % ["+" if m >= 0 else "", int(m)])
+	_add_label("月次収支：%s%d/月（産出%d − 維持費%d）" % [
+		"+" if net >= 0 else "", int(net), int(production), int(upkeep)
+	])
 	_add_label("金属：%d（%s%d/月）" % [
 		int(Economy.total_metal), "+" if Economy.monthly_metal_income() >= 0 else "", int(Economy.monthly_metal_income())
 	])
@@ -125,18 +129,50 @@ func show_economy() -> void:
 			continue
 		var sign_str := "+" if body.eu >= 0 else ""
 		_add_label("%s：%s%d/月" % [body.name, sign_str, body.eu])
+	if upkeep > 0.0:
+		_add_label("施設・ドーム・コスモシェルの維持費合計：-%d/月" % int(upkeep))
 	visible = true
+
+## 軸キー→短縮表記。detail_panel.gdのBodies.axis_label()は天体側のatmosphere_type等
+## 込みの表示用ラベルで、株の生の耐性値（天体を問わない数値）を並べるここには合わない
+## ため、ここだけの簡易対訳を持つ。
+const _AXIS_SHORT_LABEL := {
+	"temp": "温度", "pressure": "気圧", "gravity": "重力", "radiation": "放射線", "acid": "酸性",
+}
+
+func _resistance_line(resistance: Dictionary) -> String:
+	var parts: Array = []
+	for axis in ["temp", "pressure", "gravity", "radiation", "acid"]:
+		parts.append("%s%d" % [_AXIS_SHORT_LABEL[axis], int(resistance.get(axis, 0))])
+	return "・".join(PackedStringArray(parts))
 
 func show_species() -> void:
 	header_title.text = "菌種一覧"
 	_clear_content()
+	_add_label(
+		"耐性値は天体の影響値（0〜100、詳細パネルの環境ゲージと同じ尺度）に対する数値です。" +
+		"影響値を上回るほど、その軸の適合率が高くなります。エネルギー・増殖・金属・レアは" +
+		"産出量に効く係数（1=低・3=高）です。適合率20%未満が続くと個体数が減っていきます" +
+		"（菌強化での耐性底上げ・複数株をまとめて送る・適応の発現を待つ、のいずれかで回復します）。",
+		true
+	)
+	content.add_child(HSeparator.new())
 	_add_label("基本株", true)
 	for strain in Strains.BASE_STRAINS:
 		_add_label("%s -- %s" % [strain.label, strain.desc], true)
+		_add_label("耐性 %s ／ エネルギー%d・増殖%d・金属%d・レア%d" % [
+			_resistance_line(strain.resistance),
+			strain.energy_level, strain.growth_level, strain.metal_level, strain.rare_metal_level,
+		])
+	content.add_child(HSeparator.new())
 	_add_label("進化種（発現には条件達成が必要）", true)
 	for key in Evolved.EVOLVED_SPECIES:
 		var spec: Dictionary = Evolved.EVOLVED_SPECIES[key]
 		_add_label("%s -- %s" % [spec.label, spec.desc], true)
+		_add_label("耐性 %s ／ エネルギー%d・増殖%d・金属%d・レア%d" % [
+			_resistance_line(spec.resistance),
+			spec.energy_level, spec.growth_level, spec.metal_level, spec.rare_metal_level,
+		])
 	visible = true
 
 func show_survey() -> void:
@@ -469,6 +505,42 @@ func show_help() -> void:
 	_add_label("右上の細いリング＝衛星を持つ天体（詳細パネルから衛星ビューへ移動できる）", true)
 	_add_label("左下の赤い点＝EU収支が赤字（用途・居住状況とは独立した表示）", true)
 	_add_label("水色の破線円（恒星系マップのみ）＝スノーライン。これより外側は氷質の天体が多くなる目安", true)
+	content.add_child(HSeparator.new())
+
+	_add_label("維持費")
+	_add_label(
+		"居住区等の施設・ジオデシックドーム・コスモシェルは、建てた後も毎月EUの維持費が" +
+		"かかり続けます（メニュー「収支一覧」で内訳を確認できます）。テラフォーミングの完了を" +
+		"ただ待っているだけの期間でもEUが目減りしていくので、産出だけでなく維持費も含めた" +
+		"収支を見て、増やしすぎないよう調整しましょう。",
+		true
+	)
+	content.add_child(HSeparator.new())
+
+	_add_label("菌の適合率と個体数")
+	_add_label(
+		"適合率20%未満が続くと個体数は減っていきます。菌選択画面で株数を増やして送る・" +
+		"技術ツリーで菌強化を開発する・適応（複合適応で自動発現）の発現を待つ、のいずれかで" +
+		"回復します。",
+		true
+	)
+	_add_label(
+		"複合適応（胞子株＋耐久株＋代謝株が同じコロニーに揃うと発現）が成立すると、その3株に" +
+		"限らずコロニー内の全ての株が毎月「適応」の抽選を受けるようになり、対応する軸の耐性値が" +
+		"底上げされます。適合率がある月いきなり大きく跳ね上がるのはこの抽選が当たったためです。" +
+		"逆に3株のどれか1つでも欠けた（全滅した等）状態が続くと、適応は一切発現しません。",
+		true
+	)
+	content.add_child(HSeparator.new())
+
+	_add_label("基本株の特性（耐性値は影響値と同じ0〜100の尺度）")
+	for strain in Strains.BASE_STRAINS:
+		_add_label("%s -- %s" % [strain.label, strain.desc], true)
+		_add_label("耐性 %s ／ エネルギー%d・増殖%d・金属%d・レア%d" % [
+			_resistance_line(strain.resistance),
+			strain.energy_level, strain.growth_level, strain.metal_level, strain.rare_metal_level,
+		])
+	_add_label("進化種・産出係数の詳細は「菌種一覧」メニューでも確認できます。", true)
 
 	visible = true
 
@@ -483,12 +555,20 @@ func _purpose_meaning(code: String) -> String:
 		_: return ""
 
 ## design/species.md「適合率の算出式」で各株の適合率を計算し、適合率順（お勧め順）に
-## チェックボックスで並べる。複数株を選択して1回の派遣（=1つの胞子）で同時に送れる
-## （mechanics.md「胞子の封入ルール」）。コストは選んだ株数に比例するため、確認ボタンの
-## 表示をチェック状態が変わるたびに更新する。
+## 株数（0〜MAX_DISPATCH_QTY）を指定するSpinBoxで並べる。複数株を選択して1回の派遣
+## （=1つの胞子）で同時に送れる（mechanics.md「胞子の封入ルール」）。
+##
+## 以前はON/OFFのチェックボックスだったが、Compat.growth_modifier()（適合率20%未満で
+## 個体数が減少する）導入後は、適合率が低い株ほど「最初に多めの個体数を送って、適応が
+## 発現するまでの数ヶ月を生き延びる猶予を稼ぐ」対策が有効になったため、株数を選べる
+## SpinBoxに変更した。1株ぶんの個体数・コストは変わらず、送る数だけ倍になる
+## （Colonies.start_colony()は同じキーの再送で個体数を加算する実装のため、
+## 同じ株を複数個ぶん送る＝そのままキーを複製して渡すだけで成立する）。
+const MAX_DISPATCH_QTY := 5
+
 func show_species_picker(body: Dictionary) -> void:
 	var verb: String = "増援する" if Bodies.COLONIZED_STATUSES.has(body.status) else "送る"
-	header_title.text = "%s へ%s菌種を選択（複数選択可）" % [body.name, verb]
+	header_title.text = "%s へ%s菌種と数を選択" % [body.name, verb]
 	_clear_content()
 
 	var ranked: Array = []
@@ -497,42 +577,83 @@ func show_species_picker(body: Dictionary) -> void:
 		ranked.append({"strain": strain, "compat": compat})
 	ranked.sort_custom(func(a, b): return a.compat > b.compat)
 
-	var checkboxes: Dictionary = {}  # key -> CheckBox
+	_add_label("適合率が低い株は、数を増やして送ると適応が発現するまでの猶予を稼げます。", true)
+
+	var spinboxes: Dictionary = {}  # key -> SpinBox
 	var confirm_button := Button.new()
 
 	for i in range(ranked.size()):
 		var strain: Dictionary = ranked[i].strain
 		var compat: float = ranked[i].compat
 		var suffix: String = "（おすすめ）" if i == 0 else ""
-		var check := CheckBox.new()
-		check.text = "%s -- 適合率%d%%%s" % [strain.label, roundi(compat * 100.0), suffix]
-		check.toggled.connect(func(_pressed): _update_dispatch_confirm(confirm_button, checkboxes))
-		content.add_child(check)
-		checkboxes[strain.key] = check
+		if compat < 0.2:
+			suffix = "（適合率が低いので複数推奨）"
+
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var spin := SpinBox.new()
+		spin.min_value = 0
+		spin.max_value = MAX_DISPATCH_QTY
+		spin.step = 1
+		spin.value = 0
+		spin.custom_minimum_size = Vector2(64, 0)
+		spin.value_changed.connect(func(_v): _update_dispatch_confirm(confirm_button, spinboxes))
+		row.add_child(spin)
+		var label := Label.new()
+		label.text = "%s -- 適合率%d%%%s" % [strain.label, roundi(compat * 100.0), suffix]
+		row.add_child(label)
+		content.add_child(row)
+		spinboxes[strain.key] = spin
 
 	content.add_child(HSeparator.new())
-	confirm_button.pressed.connect(func(): _confirm_species_picked(checkboxes))
+	confirm_button.pressed.connect(func(): _confirm_species_picked(spinboxes))
 	content.add_child(confirm_button)
-	_update_dispatch_confirm(confirm_button, checkboxes)
+	_update_dispatch_confirm(confirm_button, spinboxes)
 	visible = true
 
-func _update_dispatch_confirm(button: Button, checkboxes: Dictionary) -> void:
+## 以前はコストを表示するだけで残高チェックをしておらず、資金不足で
+## Missions.start_dispatch()が無言で失敗する（ボタンは押せるがカウントダウンも始まらず
+## 資源も減らない）実際の不具合があった。ここでEconomy.can_afford()を通し、不足時は
+## ボタン自体を無効化した上で何が足りないかを文言に出す。
+func _update_dispatch_confirm(button: Button, spinboxes: Dictionary) -> void:
 	var count: int = 0
-	for key in checkboxes:
-		if checkboxes[key].button_pressed:
-			count += 1
+	for key in spinboxes:
+		count += int(spinboxes[key].value)
 	if count == 0:
-		button.text = "菌種を選択してください"
+		button.text = "株数を選択してください"
+		button.disabled = true
+		return
+	var eu_cost: float = Missions.DISPATCH_COST * count
+	var metal_cost: float = Missions.DISPATCH_METAL_COST * count
+	var rare_cost: float = Missions.DISPATCH_RARE_COST * count
+	var text := "合計%d株を送る（⚡%d EU" % [count, int(eu_cost)]
+	if metal_cost > 0:
+		text += "・⛏️%d" % int(metal_cost)
+	if rare_cost > 0:
+		text += "・💎%d" % int(rare_cost)
+	text += "）"
+	if not Economy.can_afford(eu_cost, metal_cost, rare_cost):
+		var missing: Array = []
+		if Economy.total_eu < eu_cost:
+			missing.append("EU")
+		if Economy.total_metal < metal_cost:
+			missing.append("金属")
+		if Economy.total_rare_metal < rare_cost:
+			missing.append("レア")
+		text = "%sが不足しています（%s）" % ["・".join(PackedStringArray(missing)), text]
 		button.disabled = true
 	else:
-		button.text = "選んだ%d株を送る（%d EU）" % [count, int(Missions.DISPATCH_COST) * count]
 		button.disabled = false
+	button.text = text
 
-func _confirm_species_picked(checkboxes: Dictionary) -> void:
+func _confirm_species_picked(spinboxes: Dictionary) -> void:
 	var keys: Array = []
 	var labels: Array = []
 	for strain in Strains.BASE_STRAINS:
-		if checkboxes.has(strain.key) and checkboxes[strain.key].button_pressed:
+		if not spinboxes.has(strain.key):
+			continue
+		var qty: int = int(spinboxes[strain.key].value)
+		for _n in range(qty):
 			keys.append(strain.key)
 			labels.append(strain.label)
 	if keys.is_empty():

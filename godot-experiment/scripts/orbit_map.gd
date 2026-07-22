@@ -12,6 +12,17 @@ signal view_changed(view_label: String, is_moon_view: bool)
 const RING_COLOR := Color(0.918, 0.906, 0.961, 0.08)
 const SUN_COLOR := Color(0.890, 0.635, 0.302)
 const PLANET_CORE_COLOR := Color(0.290, 0.671, 0.620)
+## 天体ドットの丸置き換えグリフ（Material Symbols "Filled"、fonts/material_symbols_ui.ttf、
+## icons/README.md参照）。土星だけplanet（輪1本）、それ以外の通常惑星はpublic（globe系）、
+## 衛星ビュー中の全衛星はdark_mode（三日月）。複数のglobe/moon系候補を比較した結果、
+## 直径14〜18px程度のドットでは字面の差が読み取れずカテゴリごとに1種類へ絞った方が
+## 視認性が高いと判断（会話ログ参照）。
+const UI_ICON_FONT := preload("res://fonts/material_symbols_ui.ttf")
+const SUNNY_ICON := ""  # Material Symbols "brightness_7"
+const PLANET_ICON := ""  # Material Symbols "planet"
+const GLOBE_ICON := ""   # Material Symbols "public"
+const MOON_ICON := ""    # Material Symbols "dark_mode"
+const ROCK_ICON := ""    # Material Symbols "change_history"（不定形の岩っぽさを出すため三角形を使う）
 ## スノーライン（environment.md「組成」の境界の目安、火星〜小惑星帯の間）を破線円で表示する。
 ## 恒星系マップ専用の描画で、天体ではないので_dots/_orbiter_nodesには参加しない。
 ## 半径そのものはBodies.SNOW_LINE_RADIUS（Compat側の菌強化Lv3ボーナス判定と共有するため
@@ -209,7 +220,15 @@ func _update_ships() -> void:
 			_ship_markers.erase(uid)
 
 func _draw() -> void:
-	draw_circle(Vector2.ZERO, 16.0, PLANET_CORE_COLOR if _center_is_planet else SUN_COLOR)
+	var icon_size := 16.0 * 2.4
+	var icon_offset := Vector2(-icon_size * 0.5, icon_size * 0.4)
+	if _center_is_planet:
+		# 衛星ビューの中心＝今見ている惑星本体。土星の衛星ビューだけplanet（輪1本）、
+		# それ以外はglobeにして太陽系マップでの見た目（_dot_icon_for）と揃える。
+		var hub_icon: String = PLANET_ICON if _return_to_id == "saturn" else GLOBE_ICON
+		draw_string(UI_ICON_FONT, icon_offset, hub_icon, HORIZONTAL_ALIGNMENT_CENTER, -1, icon_size, PLANET_CORE_COLOR)
+	else:
+		draw_string(UI_ICON_FONT, icon_offset, SUNNY_ICON, HORIZONTAL_ALIGNMENT_CENTER, -1, icon_size, SUN_COLOR)
 	for orb in _orbiter_nodes:
 		draw_arc(Vector2.ZERO, orb.radius, 0.0, TAU, 64, RING_COLOR, 1.0)
 	# 衛星ビュー（惑星中心）では組成の目安としての意味を持たないため描画しない
@@ -281,13 +300,12 @@ func _add_horseshoe_pair(body_a: Dictionary, body_b: Dictionary, pair: Dictionar
 		"amplitude_rad": deg_to_rad(float(pair.separation_amplitude_deg)), "swap_speed": swap_speed,
 	})
 
-func _make_dot(body: Dictionary, orbiter: Node2D, local_pos: Vector2, is_trojan: bool) -> Node2D:
+func _make_dot(body: Dictionary, orbiter: Node2D, local_pos: Vector2, is_small_swarm_marker: bool) -> Node2D:
 	var dot := Node2D.new()
 	dot.set_script(load("res://scripts/planet_dot.gd"))
 	dot.name = "Dot_%s_%d" % [body.id, orbiter.get_child_count()]
 	dot.position = local_pos
-	dot.is_trojan = is_trojan
-	if is_trojan:
+	if is_small_swarm_marker:
 		dot.dot_radius = 5.0
 	_apply_dot_visual(dot, body)
 	orbiter.add_child(dot)
@@ -297,8 +315,14 @@ func _make_dot(body: Dictionary, orbiter: Node2D, local_pos: Vector2, is_trojan:
 func _apply_dot_visual(dot: Node2D, body: Dictionary) -> void:
 	var mission = Missions.find_active(body.id)
 	dot.dot_color = Bodies.STATUS_COLOR.get(body.status, Color.GRAY)
-	# ミッション進行中（調査船・輸送船が移動中）は破線表示にして「未確定・進行中」を伝える
-	dot.dashed = dot.is_trojan or (body.status == "speculative") or (mission != null)
+	# ミッション進行中（調査船・輸送船が移動中）は破線表示にして「未確定・進行中」を伝える。
+	# is_trojanは以前ここでdashed常時ONの理由だったが、群（トロヤ群・小惑星帯）は
+	# dot_icon（ROCK_ICON、三角形）で区別するようになったため外した。
+	# トロヤ群（earth_trojans/jupiter_trojans）はTROJAN_BODIES_TEMPLATEでstatus="speculative"が
+	# 恒久的に固定されており（実在数が未確定なクラスターという設定で、遷移する仕組みが無い）、
+	# 外し忘れるとROCK_ICONが常にdashedの丸の裏に隠れたままになる。群はdot_icon側で既に
+	# 「不確かなクラスター」を表現しているため、speculative由来のdashedは群には適用しない。
+	dot.dashed = (mission != null) or (body.status == "speculative" and not Bodies.is_swarm(body.id))
 	_apply_badges(dot, body, mission)
 
 func _refresh_all_dot_visuals() -> void:
@@ -315,7 +339,20 @@ func _apply_badges(dot: Node2D, body: Dictionary, mission = null) -> void:
 	var surveyed: bool = body.get("explored", true) and mission == null \
 		and not Bodies.is_swarm(body.id) \
 		and not Bodies.COLONIZED_STATUSES.has(body.status)
-	dot.set_badges(body.get("purpose", ""), deficit, body.get("has_moons", false), unexplored, surveyed)
+	dot.set_badges(body.get("purpose", ""), deficit, body.get("has_moons", false), unexplored, surveyed, _dot_icon_for(body))
+
+## どのグリフで丸を置き換えるか。土星だけ特別扱い（輪の見た目）、衛星ビュー中
+## （_center_is_planet）はその中の全天体が衛星なのでmoon、群（小惑星帯・トロヤ群）は
+## 不定形な岩の集まりなので三角形（change_history）、それ以外の太陽系マップでは
+## 通常の惑星・準惑星にglobeを使う。
+func _dot_icon_for(body: Dictionary) -> String:
+	if body.id == "saturn":
+		return PLANET_ICON
+	if _center_is_planet:
+		return MOON_ICON
+	if Bodies.is_swarm(body.id):
+		return ROCK_ICON
+	return GLOBE_ICON
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:

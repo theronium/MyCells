@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://salx8rdt6n8x"
-path="res://.godot/imported/facility_power_plant.svg-3d25fd1cf71c15b3dafb3795fe6cac99.ctex"
+uid="uid://v23e7286yor5"
+path="res://.godot/imported/planet_terran.svg-64be9044cd42ba5dddf5ebf78aef05e0.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://icons/facility_power_plant.svg"
-dest_files=["res://.godot/imported/facility_power_plant.svg-3d25fd1cf71c15b3dafb3795fe6cac99.ctex"]
+source_file="res://icons/planet_terran.svg"
+dest_files=["res://.godot/imported/planet_terran.svg-64be9044cd42ba5dddf5ebf78aef05e0.ctex"]
 
 [params]
 

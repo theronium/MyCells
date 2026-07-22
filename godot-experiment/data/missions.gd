@@ -13,6 +13,17 @@ const SURVEY_COST := 300.0
 const DISPATCH_COST := 800.0  # 1株あたり。複数選択時は選んだ株数に比例する
 const MIGRATE_COST := 4000.0  # 1隻あたり。Research.population_per_ship()ぶんの人口を運ぶ
 
+## 金属・レアメタルコスト（design/economy.md追記予定：「金属・レアの使い道」）。
+## 調査船・菌の輸送は無人の小型カプセルなので金属のみ小額、レアは無（0）。移民船は
+## 生命維持区画を積む有人船体のため金属・レアとも大きい。数値はcolonies.gdの月産量
+## （M型天体+代謝株で満株時 金属約90/月・レア約20/月）を基準にした初期案の仮値。
+const SURVEY_METAL_COST := 30.0
+const SURVEY_RARE_COST := 0.0
+const DISPATCH_METAL_COST := 10.0  # 1株あたり
+const DISPATCH_RARE_COST := 0.0
+const MIGRATE_METAL_COST := 300.0  # 1隻あたり
+const MIGRATE_RARE_COST := 100.0  # 1隻あたり
+
 var active: Array = []  # [{uid, target_id, target_name, kind, origin_id, species_keys, species_labels, days_left, total_days}]
 var _next_uid: int = 0
 
@@ -72,7 +83,7 @@ func calc_travel_days(target_body: Dictionary) -> int:
 	return _travel_days_from(calc_travel_origin(target_body), target_body)
 
 func start_survey(body: Dictionary) -> bool:
-	if not Economy.spend(SURVEY_COST):
+	if not Economy.spend_all(SURVEY_COST, SURVEY_METAL_COST, SURVEY_RARE_COST):
 		return false
 	var origin_id := calc_travel_origin(body)
 	var days := _travel_days_from(origin_id, body)
@@ -90,7 +101,8 @@ func start_survey(body: Dictionary) -> bool:
 func start_dispatch(body: Dictionary, species_keys: Array, species_labels: Array) -> bool:
 	if species_keys.is_empty():
 		return false
-	if not Economy.spend(DISPATCH_COST * species_keys.size()):
+	var count: int = species_keys.size()
+	if not Economy.spend_all(DISPATCH_COST * count, DISPATCH_METAL_COST * count, DISPATCH_RARE_COST * count):
 		return false
 	var origin_id := calc_travel_origin(body)
 	var days := _travel_days_from(origin_id, body)
@@ -118,7 +130,7 @@ func start_migration(body: Dictionary) -> bool:
 	var source_id: String = Habitation.find_migration_source(amount, body.id)
 	if source_id == "":
 		return false
-	if not Economy.spend(MIGRATE_COST):
+	if not Economy.spend_all(MIGRATE_COST, MIGRATE_METAL_COST, MIGRATE_RARE_COST):
 		return false
 	Habitation.remove_population(source_id, amount)
 	var origin_id := calc_travel_origin(body)

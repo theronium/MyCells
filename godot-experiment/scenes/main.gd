@@ -121,6 +121,22 @@ func _seed_initial_colonies() -> void:
 	Colonies.start_colony("venus", ["armor"], ["耐久株"])
 	Colonies.start_colony("europa", ["metabolism"], ["代謝株"])
 	Colonies.start_colony("chronos", ["photo", "spore", "motor"], ["光合成株", "胞子株", "運動株"])
+	## 金星の耐久株・エウロパの代謝株は、単独では適合率が20%を大きく割り込む
+	## （耐久株@金星は重力軸が無効化されても8%前後、代謝株@エウロパは1%未満）。
+	## Compat.growth_modifier()導入前は「増殖がほぼ止まるだけ」で済んでいたが、
+	## 導入後は20%未満が個体数の実質的な減少（群崩壊）になるため、フレーバー文
+	## （「安定稼働」「外殻強化…継続中」）に反して、プレイヤーが操作する前に
+	## 静かに全滅する不具合が実プレイで発生した。両者ともComboの相方（胞子株・
+	## 代謝株、あるいは胞子株・耐久株）が揃うまでは適応（entry.adaptations）が
+	## 一切発現しないため、待っているだけでは救えない。
+	## 「既に長期間運用されてきた」という設定に合わせ、開始時点で一部の適応を
+	## 発現済み扱いにして初期適合率を底上げする（適応と同じ+50ボーナス、
+	## evolved_species.gd ADAPTATIONS参照）――新規に定着させた場合の緊張感は
+	## そのままに、初期配置の既定コロニーだけを底上げする。
+	Colonies.get_colony("venus").species[0]["adaptations"] = ["high_temp", "acid"]
+	Colonies.get_colony("europa").species[0]["adaptations"] = [
+		"high_temp", "high_pressure", "low_gravity", "radiation"
+	]
 
 ## 地球圏はhabitation.md「エリアに既に施設が建った状態でのスタート」を想定した設定
 ## （environment.md「テラスフィア」のgravity_adapted・terasphere_pollution_threshold設定と
@@ -206,7 +222,9 @@ func _on_request_survey(body: Dictionary) -> void:
 	if Missions.start_survey(body):
 		detail_panel.show_body(body)
 	else:
-		print("[main] EU不足で調査船を送れませんでした: ", body.name)
+		# detail_panel.gd側でEconomy.can_afford()を見て事前にボタンを無効化しているため
+		# 通常はここに来ないが、念のため残す（EU/金属/レアいずれの不足かは問わない）。
+		print("[main] 資源不足で調査船を送れませんでした: ", body.name)
 
 func _on_request_dispatch(body: Dictionary) -> void:
 	_pending_dispatch_body = body

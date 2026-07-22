@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bae87167hh2yg"
-path="res://.godot/imported/facility_comm_relay.svg-0a6eb6d0caff46182f887045fb4aa059.ctex"
+uid="uid://cu41wlrmb7ntd"
+path="res://.godot/imported/planet_rocky.svg-4b05e7f3951f675c33c3eddc17f601a0.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://icons/facility_comm_relay.svg"
-dest_files=["res://.godot/imported/facility_comm_relay.svg-0a6eb6d0caff46182f887045fb4aa059.ctex"]
+source_file="res://icons/planet_rocky.svg"
+dest_files=["res://.godot/imported/planet_rocky.svg-4b05e7f3951f675c33c3eddc17f601a0.ctex"]
 
 [params]
 
