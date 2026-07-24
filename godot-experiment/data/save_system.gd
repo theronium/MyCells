@@ -75,6 +75,8 @@ func _write_save(filename: String, display_name: String, elapsed_days: int, ui_s
 		"research": Research.get_save_state(),
 		"habitation": Habitation.get_save_state(),
 		"federation": Federation.get_save_state(),
+		"history": HistoryLog.get_save_state(),
+		"mining": Mining.get_save_state(),
 	}
 	var file := FileAccess.open(SAVE_DIR + filename, FileAccess.WRITE)
 	file.store_string(JSON.stringify(data))
@@ -105,6 +107,8 @@ func load_game(filename: String) -> Dictionary:
 	Research.load_save_state(data.get("research", {}))
 	Habitation.load_save_state(data.get("habitation", {}))
 	Federation.load_save_state(data.get("federation", {}))
+	HistoryLog.load_save_state(data.get("history", {}))
+	Mining.load_save_state(data.get("mining", {}))
 
 	var ui: Dictionary = data.get("ui", {})
 	return {

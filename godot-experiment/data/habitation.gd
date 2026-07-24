@@ -8,12 +8,24 @@ extends Node
 ## （environment.md「テラスフィア」のデータ設計上の注意を参照）。
 
 signal zone_changed(body_id: String)
+## 暴動が発生した瞬間（riot_activeがfalse→trueに転じた月）だけ発火する。detail_panel.gdの
+## 警告表示は該当天体を開いていないと気付けない（実際にプレイヤーから「不満/政情値起因の
+## 暴動に気付かなかった」という指摘があった）ため、event_panel.gdがこれを聞いて
+## ポップアップ通知する（monthly_tick()参照）。解除時の通知は無い（汚染イベントと同じく
+## 巻き戻しの演出は付けない、design/habitation.md「暴動イベント」）。
+signal riot_started(body_id: String, reason: String)
 
-const HABITAT_POPULATION_CAPACITY := 100.0
+## 居住区1つあたりの人口上限。旧値100だと移民船Lv2(100人/隻)以降が1隻で即100%に達し、
+## 「居住区不足」暴動条件（RIOT_HOUSING_RATIO_THRESHOLD）がチュートリアル直後の最初の
+## 移民でほぼ確実に発火してしまっていたため300に引き上げた（design/habitation.md
+## 「人口の自然増減」参照）。
+const HABITAT_POPULATION_CAPACITY := 300.0
 
 ## label：表示名。requires_tech：Research.level_of(tech_id)>0が建設条件（""は常時可）。
 ## cost/upkeep：EU一括（建設）＋月次継続コスト。pollution_per_month/pollution_reduction_
-## per_month/stability_per_month：monthly_tick()が使う効果値。
+## per_month/stability_per_month：monthly_tick()が使う効果値。discontent_per_month/
+## discontent_reduction_per_month：不満（discontent、下記「政情・不満・汚染・人口の係数」
+## 参照）への月次効果。
 ## metal_cost/rare_cost：金属・レアメタルコスト（missions.gd MIGRATE_METAL_COST等と同じ
 ## 初期案の仮値）。「建物：中金属・小レア」（ジオデシックドームの「中・中」・移民船/
 ## コスモシェルの「大・大」より軽い）の帯に収まるよう、EU costにおおむね比例させた。
@@ -38,9 +50,13 @@ const FACILITIES := {
 		"cost": 3000.0, "upkeep": 15.0, "pollution_reduction_per_month": 6.0,
 		"metal_cost": 90.0, "rare_cost": 15.0,
 	},
+	## 治安機構：以前は政情値に直接+4/月だったが、議会との違いが「同じ加算の弱い版」
+	## でしかなく質的な差が無かったため、不満（discontent）経由の間接効果に置き換えた。
+	## 力による統制は暴動そのものは抑えるが、不満は溜まり続ける（下記「政情・不満・汚染・
+	## 人口の係数」・_riot_reason_key()参照）。
 	"stabilizer": {
 		"label": "治安機構", "requires_tech": "migrant_ship",
-		"cost": 3000.0, "upkeep": 15.0, "stability_per_month": 4.0,
+		"cost": 3000.0, "upkeep": 15.0, "discontent_per_month": 2.0,
 		"metal_cost": 90.0, "rare_cost": 15.0,
 	},
 	"comm_relay": {
@@ -57,13 +73,81 @@ const FACILITIES := {
 		"metal_cost": 110.0, "rare_cost": 20.0,
 	},
 	## 議会：人間居住地に社会・政治制度が無いのは不自然という判断から追加。治安機構
-	## （物理的な緩和策）とは別枠の「統治の正統性」による政情値の直接的な引き上げとして、
-	## stabilizerより明確に高い効果を持たせる。
+	## （物理的な抑制、暴動は防ぐが不満は逃さない）とは対照的に、統治の正統性で不満
+	## そのものを解消する（discontent_reduction_per_month）。加えて、政情不信（下記
+	## RIOT_REASON_TEXT["stability"]）による暴動が発火すると、その-3/月が農場・発電所等
+	## 他の悪化要因をすべて解消した後も不満0のところで恒久的に相殺されず、政情値が
+	## 二度と回復しない罠になっていた（治安機構は暴動の発火自体を止められるが、議会には
+	## それを直接押し返す手段が無かったため）。stability_per_monthを小さく復活させ、
+	## 「議会があれば政治不信の底からでも漸増できる」という統治の正統性らしい役割を持たせる
+	## （stabilizerには同様の直接効果を与えない、design/habitation.md「暴動イベント」参照）。
 	"parliament": {
 		"label": "議会", "requires_tech": "migrant_ship",
-		"cost": 6000.0, "upkeep": 25.0, "stability_per_month": 10.0,
+		"cost": 6000.0, "upkeep": 25.0, "discontent_reduction_per_month": 6.0, "stability_per_month": 4.0,
 		"metal_cost": 180.0, "rare_cost": 30.0,
 	},
+}
+
+## 政情・不満・汚染・人口の係数（design/habitation.md「不満」「暴動イベント」「汚染濃度」
+## 「人口の自然増減」参照）。初期案の仮値でバランス調整対象、他の月次係数（既存の
+## 汚染濃度→政情値の0.05倍等）と桁を揃えてある。
+## 汚染の「深刻度」はテラスフィア阻害基準値（Bodies.TERASPHERE_POLLUTION_THRESHOLD=10）を
+## 1単位とする正規化値（severity = pollution / 10.0）で、人口・不満への効果はここに揃える。
+const POLLUTION_SEVERITY_UNIT := 10.0
+## 汚染イベント：閾値を跨いだ瞬間だけ政情値に一括ペナルティを与える（跨いでいる間
+## 毎月ではない、既存の`-0.05*pollution`の連続減点と役割を分ける）。テラスフィア阻害の
+## 基準値10.0の少し手前で発動させ、「テラスフィア達成不可になる前の警告」として機能させる。
+const POLLUTION_CRISIS_THRESHOLD := 8.0
+const POLLUTION_CRISIS_STABILITY_HIT := 10.0
+## 汚染の蓄積速度が天体の環境（気温・放射線・酸性度、bodies.gd AXIS_CLASSES由来のbody.axes）
+## に応じて増える倍率。乱立しなければ他の低減要因で相殺できる、という既存バランス方針
+## （design/habitation.md「汚染濃度」）を崩さないよう、上乗せ加算ではなく基礎値への倍率にする。
+const POLLUTION_ENV_MULTIPLIER_COEFFICIENT := 0.01
+const DISCONTENT_PER_STABILIZER := 2.0
+const DISCONTENT_REDUCTION_PER_PARLIAMENT := 6.0
+## 政治不信（RIOT_REASON_TEXT["stability"]）による暴動が発火するとRIOT_STABILITY_PENALTY
+## (-3/月)が政情値に居座り続けるが、これを直接押し返せるのは議会のこの効果だけ（治安機構は
+## 発火自体を止める側で、直接値を押し上げはしない）。FACILITIES["parliament"]の
+## stability_per_monthコメント参照。
+const PARLIAMENT_STABILITY_PER_MONTH := 4.0
+const POLLUTION_DISCONTENT_COEFFICIENT := 0.3
+## 人口の自然増加は農場が無ければゼロ（食料不足暴動の理由付けと直結）。容量に近づくほど
+## 鈍るロジスティック曲線。減少側は農場の有無に関わらず汚染の深刻度に比例して常に効く。
+const POPULATION_GROWTH_RATE := 0.02
+const POPULATION_DECLINE_RATE := 0.01
+## 暴動：5条件のいずれかで発火する天体ごとの状態（riot_active）。治安機構が1つ以上あれば
+## 発火自体は抑制するが、不満は条件が満たされている間そのまま蓄積し続ける。
+const RIOT_STABILITY_PENALTY := 3.0
+const RIOT_DISCONTENT_PENALTY := 3.0
+const RIOT_DISCONTENT_THRESHOLD := 60.0
+const RIOT_STABILITY_THRESHOLD := 20.0
+const RIOT_HOUSING_RATIO_THRESHOLD := 0.9
+const RIOT_TRUST_THRESHOLD := 30.0
+## 食料不足条件（RIOT_REASON_TEXT["food"]）だけは、移民直後の猶予期間を設ける。移民の
+## 月にはまだ農場を建てる時間が無いため、猶予期間内は暴動として発火させず
+## FARM_REMINDER_TEXTのリマインダー表示に留める（design/habitation.md「暴動イベント」）。
+const FARM_GRACE_PERIOD_MONTHS := 6.0
+const FARM_REMINDER_TEXT := "食料不足が懸念されています。あと%dヶ月以内に%sへ農場を建設してください。"
+## 優先順位（食料不足＞不満過多＞政情不信＞居住区不足＞連盟信頼度低下）で表示文言を選ぶ。
+## 食料不足が最優先なのは他条件と独立した構造的原因で最もactionable（農場を建てれば
+## 直る）なため。不満>政情値なのは、`stability -= 0.05*discontent`の関係上、不満が高ければ
+## 政情値も連動して下がりやすく、両方成立時は不満が原因・政情値低下が結果という因果関係の
+## 根本側を優先するため。
+const RIOT_REASON_TEXT := {
+	"food": "食料に対する不安から、%sで暴動が発生しました",
+	"discontent": "度重なる不満から、%sで暴動が発生しました",
+	"stability": "重度の政治不信により、%sで暴動が発生しました",
+	"housing": "居住区の不足により、%sで暴動が発生しました",
+	"federation": "連盟への信頼低下により、%sで暴動が発生しました",
+}
+## riot_started通知（event_panel.gd）用の対処ガイダンス。RIOT_REASON_TEXTが「何が起きたか」
+## なのに対し、こちらは「どうすればよいか」。
+const RIOT_GUIDANCE_TEXT := {
+	"food": "管理区域に農場を1つ建設してください。",
+	"discontent": "議会を建設して不満を解消するか、治安機構で暴動の発生自体を抑制してください。",
+	"stability": "治安機構・議会の建設、農場・発電所の整備など、政情値を押し上げる対策が必要です。",
+	"housing": "居住区を増設し、人口に対する容量の余裕を確保してください。",
+	"federation": "通信中継施設を整備し、連盟の通信網を回復させてください。",
 }
 
 const GEODESIC_COST := 4000.0
@@ -164,7 +248,11 @@ func tick_day() -> void:
 ## 増えていれば（研究等での将来拡張）追いエリアを補充する。減ることは無い前提。
 func get_zone(body_id: String) -> Dictionary:
 	if not zones.has(body_id):
-		zones[body_id] = {"cosmo_shell": false, "areas": [], "population": 0.0, "stability": 100.0}
+		zones[body_id] = {
+			"cosmo_shell": false, "areas": [], "population": 0.0, "stability": 100.0,
+			"discontent": 0.0, "riot_active": false, "riot_reason": "",
+			"months_since_migration": 0.0, "farm_reminder_active": false, "farm_reminder_months_left": 0.0,
+		}
 	var zone: Dictionary = zones[body_id]
 	var count: int = Bodies.area_count(Bodies.find_body(body_id))
 	while zone.areas.size() < count:
@@ -344,18 +432,38 @@ func population_capacity(body_id: String) -> float:
 			habitats += 1
 	return habitats * HABITAT_POPULATION_CAPACITY
 
+## 移民の月間収支に必要な最低限の黒字（EU/月）。移民直後は目的地のドーム・居住区・
+## （農場を建てるための追加ドームも含めて）維持費がのしかかるため、赤字ギリギリの
+## 状態で移民すると資金不足のまま食料不足暴動の猶予期間（FARM_GRACE_PERIOD_MONTHS）を
+## 迎えてしまう（実際に経済シミュレーションで確認した不具合）。移民先で新たに発生する
+## 維持費もEconomy.net_monthly_eu()（Habitation.total_upkeep()を差し引いた実質収支）に
+## 既に含まれているため、目的地だけを個別に除外して計算する必要はない。
+const MIGRATION_MIN_NET_INCOME := 400.0
+
 ## research.md「移民実施（ミッションフロー）」：居住区が無ければそもそも移民先として選べない。
 ## テラスフィア環境が無い天体には送れない（habitat自体がテラスフィアのエリアにしか
 ## 建てられないため通常は既に満たされるが、天然テラスフィアが汚染悪化等で後から失われた
 ## 場合に、既存の居住区の空き容量だけを根拠に移民を続けさせないための明示チェック）。
 func can_migrate(body_id: String) -> bool:
+	return migration_blocked_reason(body_id) == ""
+
+## detail_panel.gd用：移民できない理由を人間の読める文言で返す（送れる場合は空文字列）。
+## can_migrate()はこれが空かどうかで判定するだけの薄いラッパーにしてある。
+func migration_blocked_reason(body_id: String) -> String:
 	if Research.level_of("migrant_ship") <= 0:
-		return false
+		return "移民船建造の技術が未開発です"
 	if not has_terasphere_coverage(body_id):
-		return false
+		return "テラスフィア環境が整っていません"
 	if population_capacity(body_id) <= get_zone(body_id).population:
-		return false
-	return find_migration_source(Research.population_per_ship(), body_id) != ""
+		return "居住区に空きがありません"
+	if find_migration_source(Research.population_per_ship(), body_id) == "":
+		return "移民元にできるだけの人口を持つ天体がありません"
+	var net_income: float = Economy.net_monthly_eu()
+	if net_income < MIGRATION_MIN_NET_INCOME:
+		return "月間収支が+%d EU未満のため移民できません（現在：%+d EU/月）" % [
+			int(MIGRATION_MIN_NET_INCOME), int(net_income),
+		]
+	return ""
 
 ## missions.gd start_migration()用。移民船が運ぶ人口は湧いて出るのではなく、その時点で
 ## 最も人口の多い管理区域（exclude_idの行き先自身は除く）から引く――地球圏（chronos）に
@@ -387,6 +495,27 @@ func add_population(body_id: String, amount: float) -> void:
 	zone.population = min(population_capacity(body_id), zone.population + amount)
 	zone_changed.emit(body_id)
 
+## 農場収穫イベント（events.gd moon_10/mars_10/venus_10_farm_harvest）完了時の人口ボーナス。
+## CHAINのreward辞書（Events._grant_start_reward()）は、そのイベントが_active_idとして
+## 選ばれた瞬間にしか発火しない。これらのイベントはrequiresを満たした時点でcheck()が
+## 既に真になっていることがあり（火星・金星は「移民済み」の専用チェーンが無く、農場も
+## 移民より先に建ててしまえる）、一度も_active_idにならないまま完了しうるため、reward
+## 辞書ではなくevent_completedシグナル経由で確実に付与する（federation.gdの
+## _on_event_completed()と同じパターン）。
+const FARM_HARVEST_POPULATION_BONUS := 30.0
+const FARM_HARVEST_EVENT_TARGETS := {
+	"moon_10_farm_harvest": "luna",
+	"mars_10_farm_harvest": "mars",
+	"venus_10_farm_harvest": "venus",
+}
+
+func _ready() -> void:
+	Events.event_completed.connect(_on_event_completed)
+
+func _on_event_completed(event_id: String) -> void:
+	if FARM_HARVEST_EVENT_TARGETS.has(event_id):
+		add_population(FARM_HARVEST_EVENT_TARGETS[event_id], FARM_HARVEST_POPULATION_BONUS)
+
 ## 月次のEU維持費合計。FACILITIES[key].upkeep・GEODESIC_UPKEEP・COSMO_SHELL_UPKEEPは
 ## データとしては元々存在していたが、どこからも参照されておらず実質無料だった
 ## （建てた後は収入だけが積み上がり続け、特にテラフォーミングの完了待ちのように
@@ -405,14 +534,69 @@ func total_upkeep() -> float:
 				sum += float(FACILITIES[a.facility].get("upkeep", 0.0))
 	return sum
 
-## 月次の汚染濃度・政情値増減（habitation.md「汚染濃度」「政情値」）。信仰度／感応度の
-## ミスマッチ（culture.md連携）は将来拡張のため未実装。バランスは初期案の仮値。
+## 暴動条件の優先順位判定（RIOT_REASON_TEXT参照）。空文字列＝どの条件も未成立。
+## 引数のdiscontent/stabilityは、この月に既に汚染・治安機構・議会の効果まで反映した
+## 「更新後」の値を渡す（暴動自身の効果を足す前）。食料不足条件だけはmonths_since_migration
+## がFARM_GRACE_PERIOD_MONTHS未満の間は成立させない（猶予期間中はfarm_reminder側で扱う、
+## monthly_tick()参照）。
+func _riot_reason_key(zone: Dictionary, habitat_count: int, farm_count: int,
+		population: float, capacity: float, discontent: float, stability: float,
+		months_since_migration: float) -> String:
+	if zone.areas.size() >= 3 and habitat_count >= 1 and farm_count == 0 \
+			and months_since_migration >= FARM_GRACE_PERIOD_MONTHS:
+		return "food"
+	if discontent >= RIOT_DISCONTENT_THRESHOLD:
+		return "discontent"
+	if stability <= RIOT_STABILITY_THRESHOLD:
+		return "stability"
+	if capacity > 0.0 and population / capacity >= RIOT_HOUSING_RATIO_THRESHOLD:
+		return "housing"
+	if Federation.formed and Federation.trust <= RIOT_TRUST_THRESHOLD:
+		return "federation"
+	return ""
+
+## detail_panel.gd等UI用：現在の暴動状態を通知文言に整形する（暴動中でなければ空文字列）。
+func riot_message(body_id: String) -> String:
+	var zone: Dictionary = get_zone(body_id)
+	if not bool(zone.get("riot_active", false)):
+		return ""
+	var reason: String = zone.get("riot_reason", "")
+	var body: Dictionary = Bodies.find_body(body_id)
+	return String(RIOT_REASON_TEXT.get(reason, "")) % body.get("name", body_id)
+
+## detail_panel.gd等UI用：食料不足の猶予期間中（暴動としてはまだ発火していない）の
+## リマインダー文言。猶予期間外（暴動側で扱われる）・農場既にありなら空文字列。
+func farm_reminder_message(body_id: String) -> String:
+	var zone: Dictionary = get_zone(body_id)
+	if not bool(zone.get("farm_reminder_active", false)):
+		return ""
+	var months_left: int = int(ceil(float(zone.get("farm_reminder_months_left", 0.0))))
+	var body: Dictionary = Bodies.find_body(body_id)
+	return FARM_REMINDER_TEXT % [months_left, body.get("name", body_id)]
+
+## 月次の汚染濃度・不満・政情値・人口増減（design/habitation.md「汚染濃度」「不満」
+## 「暴動イベント」「人口の自然増減」「政情値」）。信仰度／感応度のミスマッチ
+## （culture.md連携）は将来拡張のため未実装。バランスは初期案の仮値。
 func monthly_tick() -> void:
 	for body_id in zones.keys():
 		var zone: Dictionary = zones[body_id]
 		var body: Dictionary = Bodies.find_body(body_id)
 		if body.is_empty():
 			continue
+		## 移民が発生するまで（population<=0）は一切変化させない。detail_panel.gdが
+		## 天体詳細を表示するだけでget_zone()を呼びzonesにエントリが作られるため、この
+		## ガードが無いと居住区どころか移民すらしていない天体まで政情値・不満・汚染濃度が
+		## 毎月動いてしまっていた（Federation.monthly_tick()が既に同じ判定をしている、
+		## federation.gd参照）。汚染濃度は元々habitat_count/power_plant_countが0なら
+		## 増えないが、居住区を移民前に建てた場合はこのガードが無いと"無人の建物"だけで
+		## 汚染が進んでしまうため、「汚染は人類由来」という前提もこのガードで保証する。
+		if zone.population <= 0.0:
+			continue
+
+		## 移民からの経過月数（食料不足暴動の猶予期間、FARM_GRACE_PERIOD_MONTHS判定用）。
+		## population<=0の間はこのforループ自体に入らないため自然に増えない。
+		var months_since_migration: float = float(zone.get("months_since_migration", 0.0)) + 1.0
+		zone.months_since_migration = months_since_migration
 
 		var habitat_count := 0
 		var power_plant_count := 0
@@ -432,38 +616,107 @@ func monthly_tick() -> void:
 				"stabilizer": stabilizer_count += 1
 				"parliament": parliament_count += 1
 
+		var axes: Dictionary = body.get("axes", {})
+
+		## 汚染濃度：天体の気温・放射線・酸性度が高いほど蓄積が速くなる（乱立しなければ
+		## 相殺できる、という既存バランスを壊さないよう上乗せではなく倍率で効かせる）。
+		var pollution_env_severity := 0.0
+		for axis in ["temp", "radiation", "acid"]:
+			pollution_env_severity = max(pollution_env_severity, float(axes.get(axis, 0.0)))
 		var pollution: float = float(body.get("pollution", 0.0))
-		pollution += float(habitat_count + power_plant_count) * 1.0
+		pollution += float(habitat_count + power_plant_count) * 1.0 \
+			* (1.0 + POLLUTION_ENV_MULTIPLIER_COEFFICIENT * pollution_env_severity)
 		pollution -= float(purifier_count) * 6.0
 		if has_structure:
 			pollution -= 2.0
-		body["pollution"] = max(0.0, pollution)
+		pollution = max(0.0, pollution)
+		body["pollution"] = pollution
 
+		## 汚染イベント：閾値を跨いだ瞬間だけ一括ペナルティ（跨いでいる間ずっとではない）。
+		var pollution_crisis: bool = pollution >= POLLUTION_CRISIS_THRESHOLD
 		var stability: float = zone.stability
-		var capacity: float = population_capacity(body_id)
+		if pollution_crisis and not bool(body.get("pollution_crisis_active", false)):
+			stability -= POLLUTION_CRISIS_STABILITY_HIT
+		body["pollution_crisis_active"] = pollution_crisis
+
+		var severity: float = pollution / POLLUTION_SEVERITY_UNIT
+
+		## 不満：治安機構は暴動の発火自体を抑える代わりに不満を溜め、議会は不満そのものを
+		## 解消する。汚染も不満を押し上げる（政情値には既存の-0.05*pollutionと二重に効く、
+		## 「どちらにも影響する」という設計意図通り）。
+		var discontent: float = float(zone.get("discontent", 0.0))
+		discontent += float(stabilizer_count) * DISCONTENT_PER_STABILIZER
+		discontent -= float(parliament_count) * DISCONTENT_REDUCTION_PER_PARLIAMENT
+		discontent += POLLUTION_DISCONTENT_COEFFICIENT * severity
+		discontent = max(0.0, discontent)
+
+		## 人口の自然増減：farm_countが0なら増加しない（食料不足暴動の理由付けと直結）。
+		## 容量に近づくほど鈍るロジスティック増加、汚染の深刻度に比例した減少は農場の
+		## 有無に関わらず常に効く。
+		var capacity: float = float(habitat_count) * HABITAT_POPULATION_CAPACITY
+		var population: float = zone.population
+		if capacity > 0.0 and farm_count > 0:
+			population += POPULATION_GROWTH_RATE * population * (1.0 - population / capacity)
+		population -= POPULATION_DECLINE_RATE * population * severity
 		if capacity > 0.0:
-			stability -= 0.1 * (zone.population / capacity)
+			population = min(population, capacity)
+		population = max(0.0, population)
+
+		if capacity > 0.0:
+			stability -= 0.1 * (population / capacity)
 		if farm_count == 0:
 			stability -= 2.0
 		if power_plant_count == 0:
 			stability -= 2.0
-		stability -= 0.05 * float(body.get("pollution", 0.0))
+		stability -= 0.05 * pollution
 		## ドーム・コスモシェルで密閉された区域は外界の環境変化から隔離される（汚染濃度と
 		## 同じ扱い、上記has_structure参照）。天体の自然環境にそのまま依存している場合のみ、
 		## 5軸の危険度（テラスフィア閾値からの超過分）を政情不安として反映する。
 		if not has_structure:
-			var axes: Dictionary = body.get("axes", {})
-			var severity := 0.0
+			var env_severity := 0.0
 			for axis in ["temp", "pressure", "radiation", "acid"]:
-				severity = max(severity, float(axes.get(axis, 0.0)) - Bodies.TERASPHERE_AXIS_THRESHOLD)
-			stability -= 0.1 * severity
-		stability += float(stabilizer_count) * 4.0
-		stability += float(parliament_count) * 10.0
+				env_severity = max(env_severity, float(axes.get(axis, 0.0)) - Bodies.TERASPHERE_AXIS_THRESHOLD)
+			stability -= 0.1 * env_severity
+		stability -= 0.05 * discontent
+		stability += float(parliament_count) * PARLIAMENT_STABILITY_PER_MONTH
 		## 惑星連盟発足後（design/habitation.md「惑星連盟と通信ネットワーク」）、スノーライン
 		## 以遠かつ通信中継施設のカバー外の管理区域は「通信途絶時の海賊行為」ぶんの政情値を失う。
 		## 新規メカニクスを作らず、既存の政情値低下→危機系イベント発火率上昇のパターンに
 		## そのまま乗せる。
-		if Federation.formed and zone.population > 0.0 and Bodies.is_beyond_snow_line(body) \
+		if Federation.formed and population > 0.0 and Bodies.is_beyond_snow_line(body) \
 				and not Federation.has_comm_coverage(body_id):
 			stability -= Federation.UNCOVERED_ZONE_STABILITY_PENALTY
+
+		## 暴動：5条件を優先順位付きで判定し、治安機構が無ければ政情値・アクティブ状態に
+		## 反映する。治安機構がある場合も抑制されるのは発火（stability減点・通知）だけで、
+		## 不満はどちらの場合も条件が成立している間ずっと蓄積し続ける
+		## （「暴動は防ぐが不満は逃さない」、FACILITIES["stabilizer"]のコメント参照）。
+		var was_riot_active: bool = bool(zone.get("riot_active", false))
+		var reason: String = _riot_reason_key(
+			zone, habitat_count, farm_count, population, capacity, discontent, stability, months_since_migration
+		)
+		var riot_active := false
+		if reason != "":
+			discontent += RIOT_DISCONTENT_PENALTY
+			if stabilizer_count == 0:
+				stability -= RIOT_STABILITY_PENALTY
+				riot_active = true
+		zone.riot_active = riot_active
+		zone.riot_reason = reason if riot_active else ""
+		## 該当天体の詳細パネルを開いていないと気付けない、という指摘への対応
+		## （riot_started参照）。発生の瞬間（false→true）だけ通知し、解除は無音のまま。
+		if riot_active and not was_riot_active:
+			riot_started.emit(body_id, reason)
+
+		## 食料不足リマインダー：暴動として発火するのはFARM_GRACE_PERIOD_MONTHSヶ月後からだが、
+		## それ以前（猶予期間中）も農場0のままなら「あとnヶ月」で建設を促す。月移民直後に
+		## いきなり暴動が起きるのはリアリティが無い、という指摘への対応（design/habitation.md
+		## 「暴動イベント」）。
+		var food_shortage_eligible: bool = zone.areas.size() >= 3 and habitat_count >= 1 and farm_count == 0
+		var farm_reminder_active: bool = food_shortage_eligible and months_since_migration < FARM_GRACE_PERIOD_MONTHS
+		zone.farm_reminder_active = farm_reminder_active
+		zone.farm_reminder_months_left = max(0.0, FARM_GRACE_PERIOD_MONTHS - months_since_migration) if farm_reminder_active else 0.0
+
+		zone.discontent = clamp(discontent, 0.0, 100.0)
+		zone.population = population
 		zone.stability = clamp(stability, 0.0, 100.0)

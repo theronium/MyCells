@@ -145,6 +145,23 @@ format string`等のエラーになる（要素数がプレースホルダ数と
 判定対象を必要以上に厳しく絞りすぎない（例：`tutorial_03`はchronos限定ではなく
 chronos・venus・marsのいずれかを見る）。
 
+### 9. `event_started`は`_active_id`1件にしか飛ばない──背景イベントの「開始」は別途通知が要る
+
+**症状**：同じrequiresを共有する分岐（例：`mars_00_fungal_prep`と
+`moon_10_farm_harvest`、どちらもmoon_09_send_migrantsがrequires）のうち、
+`_try_start_next()`が選ばなかった側は`event_started`が一度も発火しないまま
+「進行中」になる。プレイヤー操作を必要としない背景イベント（mars_06_terraform_
+complete等）はそれでも実害が薄いが、mars_00のように実際に研究等のプレイヤー
+操作が要る側までこの扱いになると、「イベントに登場した（chain_status()の
+`進行中`には出る）のにウィンドウが一切立ち上がらず気付けない」という不具合になる。
+
+**対策**：`event_started`とは別に`event_became_reachable`シグナルを設け、
+`check_progress()`の最後で毎回CHAIN全体を再スキャンし、「未完了・requires達成・
+`_active_id`ではない・まだ通知していない」イベントを見つけて1回ずつ発火する
+（`_announced`辞書で二重発火を防ぐ、`_rewarded`と同じ「一度きり保証」パターン）。
+event_panel.gdはこれも同じキューに積むことで、`_active_id`かどうかに関わらず
+「進行中になった」ことを漏れなく通知する。
+
 ---
 
 ## エリア・施設のデータモデル（habitation.gd）

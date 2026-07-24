@@ -69,6 +69,8 @@ func _ready() -> void:
 	show_system_view()
 	Events.event_started.connect(func(_event): _refresh_event_target_marker())
 	Events.chain_completed.connect(_refresh_event_target_marker)
+	Events.event_completed.connect(_on_event_completed_for_log)
+	Habitation.riot_started.connect(_on_riot_started_for_log)
 
 func _process(delta: float) -> void:
 	var scaled_delta: float = delta * speed_multiplier
@@ -88,6 +90,11 @@ func _process(delta: float) -> void:
 		Habitation.tick_day()
 		if day_of_month == 1:
 			Colonies.monthly_tick()
+			## Colonies.monthly_tick()の後・Economy.monthly_tick()の前に置く。Coloniesは
+			## body.eu/metal/rare_metalを直接代入（上書き）するため、先に走らせてから
+			## Miningが加算する順序にしないと、菌のコロニーがある天体では採掘収入が
+			## 消えてしまう（mining.gd _add_income()参照）。
+			Mining.monthly_tick()
 			Economy.monthly_tick()
 			Habitation.monthly_tick()
 			Federation.monthly_tick()
@@ -468,6 +475,30 @@ func set_elapsed_days(days: int) -> void:
 	var year: int = month_index / MONTHS_PER_YEAR + 1
 	var month_of_year: int = month_index % MONTHS_PER_YEAR + 1
 	date_changed.emit(year, month_of_year, day_of_month)
+
+## HistoryLog用：_last_dayから現在の年/月/日を算出する（_process()内のwhileループ・
+## set_elapsed_days()と同じ式）。_on_event_completed_for_log()等はEvents.check_progress()や
+## Habitation.monthly_tick()から同期的に（同じ呼び出しスタック内で）飛んでくるため、
+## この時点の_last_dayは常に「今処理している日」を指している。
+func _current_date() -> Vector3i:
+	var month_index: int = _last_day / DAYS_PER_MONTH
+	var day_of_month: int = _last_day % DAYS_PER_MONTH + 1
+	var year: int = month_index / MONTHS_PER_YEAR + 1
+	var month_of_year: int = month_index % MONTHS_PER_YEAR + 1
+	return Vector3i(year, month_of_year, day_of_month)
+
+## 履歴年表（HistoryLog）用。イベント達成・暴動発生を発生日付きで記録する
+## （「イベント達成や暴動の発生を発生日とともにログ表示・記録」という要望への対応）。
+func _on_event_completed_for_log(event_id: String) -> void:
+	var event: Dictionary = Events.get_event(event_id)
+	var date: Vector3i = _current_date()
+	HistoryLog.record(date.x, date.y, date.z, "achievement", event.get("title", event_id))
+
+func _on_riot_started_for_log(body_id: String, reason: String) -> void:
+	var body_name: String = Bodies.find_body(body_id).get("name", body_id)
+	var text: String = String(Habitation.RIOT_REASON_TEXT.get(reason, "")) % body_name
+	var date: Vector3i = _current_date()
+	HistoryLog.record(date.x, date.y, date.z, "riot", text)
 
 func refresh_dot(body_id: String) -> void:
 	for entry in _dots:

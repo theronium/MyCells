@@ -27,6 +27,7 @@ const SPEED_OPTIONS := [1.0, 10.0, 50.0, 100.0, 200.0, 1000.0, 5000.0]
 @onready var _survey_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/SurveyButton
 @onready var _economy_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/EconomyButton
 @onready var _events_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/EventsButton
+@onready var _history_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/HistoryButton
 @onready var _save_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/SaveButton
 @onready var _load_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/LoadButton
 @onready var _help_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/HelpButton
@@ -35,6 +36,7 @@ const SPEED_OPTIONS := [1.0, 10.0, 50.0, 100.0, 200.0, 1000.0, 5000.0]
 @onready var _back_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/BackButton
 
 var _pending_dispatch_body: Dictionary = {}
+var _pending_mining_body: Dictionary = {}
 
 ## 詳細パネルの裏更新（refresh()）の間隔（実時間・秒）。速度倍率に関わらず一定間隔にする。
 ## date_changed（シミュレーション上の1日経過）に直結させると、高速倍率時は1秒間に
@@ -50,9 +52,15 @@ var _detail_refresh_timer := 0.0
 var _speed_hint_dismissed := false
 var _speed_glow_tween: Tween
 
+## event_panel.gdのキューに未確認（未クローズ）のポップアップが溜まっている間、
+## メニューの「イベント」ボタンに件数を表示して光らせる（_update_speed_hint()と同じ
+## Tween方式）。「イベント一覧に未確認数を表示させて光らせる」という要望への対応。
+const _EVENTS_BUTTON_LABEL := "イベント"
+var _events_glow_tween: Tween
+
 func _ready() -> void:
 	for link in [_tech_button, _species_button, _survey_button, _economy_button, _events_button,
-			_save_button, _load_button, _help_button, _credits_button, _back_button]:
+			_history_button, _save_button, _load_button, _help_button, _credits_button, _back_button]:
 		UiStyle.style_link(link)
 
 	orbit_map.body_selected.connect(_on_body_selected)
@@ -78,6 +86,7 @@ func _ready() -> void:
 	_survey_button.pressed.connect(overlay.show_survey)
 	_economy_button.pressed.connect(overlay.show_economy)
 	_events_button.pressed.connect(overlay.show_events)
+	_history_button.pressed.connect(overlay.show_history)
 	_save_button.pressed.connect(overlay.show_save)
 	_load_button.pressed.connect(overlay.show_load)
 	_help_button.pressed.connect(overlay.show_help)
@@ -87,12 +96,16 @@ func _ready() -> void:
 	detail_panel.request_survey.connect(_on_request_survey)
 	detail_panel.request_dispatch.connect(_on_request_dispatch)
 	detail_panel.request_moon_view.connect(_on_request_moon_view)
+	detail_panel.request_mining.connect(_on_request_mining)
 	overlay.species_picked.connect(_on_species_picked)
+	overlay.resource_picked.connect(_on_resource_picked)
 	overlay.save_requested.connect(_on_save_requested)
 	overlay.overwrite_requested.connect(_on_overwrite_requested)
 	overlay.load_requested.connect(_on_load_requested)
 	overlay.delete_save_requested.connect(_on_delete_save_requested)
 	overlay.new_game_requested.connect(_on_new_game_requested)
+	overlay.event_reopen_requested.connect(event_panel.show_event)
+	event_panel.queue_changed.connect(_on_event_queue_changed)
 
 	Missions.mission_completed.connect(_on_mission_completed)
 	# _on_mission_completed()末尾のEvents.check_progress()はミッション完了駆動のイベント用。
@@ -156,7 +169,10 @@ func _seed_initial_habitation() -> void:
 	zone.areas[3].facility = "power_plant"
 	zone.areas[4].facility = "stabilizer"
 	zone.areas[5].facility = "purifier"
-	zone.population = 180.0
+	## HABITAT_POPULATION_CAPACITYの引き上げ（100→300）に合わせて、地球圏が空き気味に
+	## 見えないよう旧来と同じ「ほぼ満員」の比率（180/200=90%）ではなく、起点らしい
+	## 余裕を持たせた75%（450/600）に据え置き調整（habitat数はそのまま2つ）。
+	zone.population = 450.0
 	zone.stability = 100.0
 
 func _process(delta: float) -> void:
@@ -224,6 +240,18 @@ func _update_speed_hint() -> void:
 			_speed_glow_tween.kill()
 		_speed_option.modulate = Color(1, 1, 1, 1)
 
+func _on_event_queue_changed(count: int) -> void:
+	_events_button.text = "%s (%d)" % [_EVENTS_BUTTON_LABEL, count] if count > 0 else _EVENTS_BUTTON_LABEL
+	if count > 0:
+		if _events_glow_tween == null or not _events_glow_tween.is_valid():
+			_events_glow_tween = create_tween().set_loops()
+			_events_glow_tween.tween_property(_events_button, "modulate", Color(0.890, 0.635, 0.302, 1), 0.6)
+			_events_glow_tween.tween_property(_events_button, "modulate", Color(1, 1, 1, 1), 0.6)
+	else:
+		if _events_glow_tween:
+			_events_glow_tween.kill()
+		_events_button.modulate = Color(1, 1, 1, 1)
+
 func _dismiss_speed_hint() -> void:
 	if _speed_hint_dismissed:
 		return
@@ -250,6 +278,19 @@ func _on_species_picked(keys: Array, labels: Array) -> void:
 	else:
 		print("[main] EU不足で菌を送れませんでした: ", _pending_dispatch_body.name)
 	_pending_dispatch_body = {}
+
+func _on_request_mining(body: Dictionary) -> void:
+	_pending_mining_body = body
+	overlay.show_resource_picker(body)
+
+func _on_resource_picked(keys: Array) -> void:
+	if _pending_mining_body.is_empty():
+		return
+	if Missions.start_mining(_pending_mining_body, keys):
+		detail_panel.show_body(_pending_mining_body)
+	else:
+		print("[main] 資金不足で採掘船を送れませんでした: ", _pending_mining_body.name)
+	_pending_mining_body = {}
 
 ## セーブに含める「選択中天体・詳細パネルの開閉」状態。ロード直後に復元する。
 func _current_ui_state() -> Dictionary:
@@ -299,12 +340,14 @@ func _on_new_game_requested() -> void:
 	Economy.reset()
 	Research.reset()
 	Missions.reset()
+	Mining.reset()
 	Events.reset()
 	Habitation.reset()
 	Federation.reset()
+	HistoryLog.reset()
 	get_tree().reload_current_scene()
 
-func _on_mission_completed(target_id: String, kind: String, species_keys: Array) -> void:
+func _on_mission_completed(target_id: String, kind: String, species_keys: Array, resource_key: String = "") -> void:
 	if kind == "survey":
 		if Bodies.is_swarm(target_id):
 			Bodies.discover_new_body(target_id)
@@ -325,6 +368,8 @@ func _on_mission_completed(target_id: String, kind: String, species_keys: Array)
 		# habitation.md「管理区域」の効果が起動。
 		Habitation.add_population(target_id, Research.population_per_ship())
 		Bodies.find_body(target_id)["purpose"] = "住"
+	elif kind == "mine":
+		Mining.start_extraction(target_id, resource_key)
 
 	orbit_map.refresh_dot(target_id)
 	if detail_panel.is_relevant(target_id):

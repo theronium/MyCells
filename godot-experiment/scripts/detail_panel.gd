@@ -8,6 +8,7 @@ extends PanelContainer
 signal request_survey(body: Dictionary)
 signal request_dispatch(body: Dictionary)
 signal request_moon_view(planet_id: String)
+signal request_mining(body: Dictionary)
 
 @onready var portrait: TextureRect = $Margin/RootVBox/Header/Portrait
 @onready var title_label: Label = $Margin/RootVBox/Header/Title
@@ -19,6 +20,7 @@ signal request_moon_view(planet_id: String)
 @onready var rare_metal_label: Label = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/ResourceRow/RareMetal
 @onready var info_label: Label = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/Info
 @onready var env_section: VBoxContainer = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/EnvSection
+@onready var mining_section: VBoxContainer = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/MiningSection
 @onready var terraform_section: VBoxContainer = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/TerraformSection
 @onready var habitation_section: VBoxContainer = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/HabitationSection
 @onready var area_section: VBoxContainer = $Margin/RootVBox/Columns/LeftScroll/LeftColumn/AreaSection
@@ -93,6 +95,7 @@ func show_body(body: Dictionary) -> void:
 	info_label.text = _objective_hint(body) + body.info
 
 	_update_env_section(body)
+	_update_mining_section(body)
 	_update_terraform_section(body)
 	_update_habitation_section(body)
 	_update_area_section(body)
@@ -327,6 +330,62 @@ func _update_env_section(body: Dictionary) -> void:
 		env_section.add_child(colony_header)
 		env_section.add_child(_build_colony_table(species_status))
 
+## 資源調査採掘船（TODO.md「早期経済バランスの改善案」・Mining/mining.gd）。発見済みの
+## 個別小天体（トロヤ群・小惑星帯の"discovered"要素）にのみ表示する──群自身や居住可能
+## 惑星には出さない（host_idが群を指す天体、_discovered_items_for()と同じ判定）。
+## habitation_section等と同じく、ボタンは初回だけ生成し以降は中身の更新のみに留める
+## （定期refresh()によるクリック取りこぼしを防ぐ、_update_moon_view_button()のコメント参照）。
+var _mining_header: Label = null
+var _mining_status_labels: Dictionary = {}  # resource_key -> Label
+var _mining_button: LinkButton = null
+
+func _update_mining_section(body: Dictionary) -> void:
+	var host_id: String = body.get("host_id", "")
+	var eligible: bool = host_id != "" and Bodies.is_swarm(host_id)
+	mining_section.visible = eligible
+	if not eligible:
+		return
+
+	if _mining_header == null:
+		_mining_header = Label.new()
+		_mining_header.text = "資源採掘"
+		_mining_header.add_theme_font_size_override("font_size", 13)
+		mining_section.add_child(_mining_header)
+		for key in Mining.RESOURCE_KEYS:
+			var label := Label.new()
+			mining_section.add_child(label)
+			_mining_status_labels[key] = label
+		_mining_button = UiStyle.make_link("")
+		mining_section.add_child(_mining_button)
+
+	var status: Dictionary = Mining.status_for(body.id)
+	for key in Mining.RESOURCE_KEYS:
+		var label: Label = _mining_status_labels[key]
+		if status.has(key):
+			var op: Dictionary = status[key]
+			label.visible = true
+			label.text = "%s採掘中：残り%d/%d（月%d）" % [
+				Mining.RESOURCE_LABELS[key], roundi(float(op.remaining)), roundi(float(op.total)),
+				roundi(float(op.monthly_rate)),
+			]
+		else:
+			label.visible = false
+
+	var mining_mission = Missions.find_active_by_kind(body.id, "mine")
+	if mining_mission != null:
+		_mining_button.text = "採掘船移動中（残り%d日）" % mining_mission.days_left
+		_mining_button.disabled = true
+	else:
+		_mining_button.text = "資源調査採掘船を送る（%s）" % _cost_text(
+			Missions.SURVEY_COST, Missions.SURVEY_METAL_COST, Missions.SURVEY_RARE_COST
+		)
+		_mining_button.disabled = not Economy.can_afford(
+			Missions.SURVEY_COST, Missions.SURVEY_METAL_COST, Missions.SURVEY_RARE_COST
+		)
+	for connection in _mining_button.pressed.get_connections():
+		_mining_button.pressed.disconnect(connection.callable)
+	_mining_button.pressed.connect(func(): request_mining.emit(body))
+
 ## Bodies.axis_label()の完全文（例：「温度：-12℃（低温寄り・やや過酷）」）を軸名部分
 ## （「温度」）と短縮値部分（「-12℃」、「（説明）」は落とす）に分け、縦に「軸名／数値／
 ## ゲージ」と積んだ枠付きカードを1軸ぶん組み立てる。完全文はツールチップに回す。
@@ -529,7 +588,10 @@ var _habitation_area_label: Label = null
 var _habitation_population_label: Label = null
 var _habitation_stability_label: Label = null
 var _habitation_pollution_label: Label = null
+var _habitation_discontent_label: Label = null
+var _habitation_riot_label: Label = null
 var _migrate_button: LinkButton = null
+var _migrate_blocked_label: Label = null
 
 func _update_habitation_section(body: Dictionary) -> void:
 	if not body.get("explored", false) or not body.has("radius_km"):
@@ -559,9 +621,27 @@ func _update_habitation_section(body: Dictionary) -> void:
 		status_grid.add_child(_habitation_stability_label)
 		_habitation_pollution_label = Label.new()
 		status_grid.add_child(_habitation_pollution_label)
+		_habitation_discontent_label = Label.new()
+		status_grid.add_child(_habitation_discontent_label)
+
+		## 暴動中・農場リマインダー中のみ表示する警告文（design/habitation.md「暴動イベント」）。
+		## グリッドの2列レイアウトだと長文が折り返せないため、他ラベルとは別にsectionへ
+		## 直接追加する。色は暴動（赤）とリマインダー（琥珀）で_update_habitation_section()側
+		## から都度切り替える。
+		_habitation_riot_label = Label.new()
+		_habitation_riot_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+		habitation_section.add_child(_habitation_riot_label)
 
 		_migrate_button = UiStyle.make_link("")
 		habitation_section.add_child(_migrate_button)
+
+		## 移民不可の理由（Habitation.migration_blocked_reason()）を表示する。ボタンを
+		## 無効化するだけだと「なぜ送れないか」が伝わらないため、リンクを無効化するだけでなく
+		## 理由も明示する（月間収支不足による移民ブロックの要望への対応）。
+		_migrate_blocked_label = Label.new()
+		_migrate_blocked_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+		_migrate_blocked_label.add_theme_color_override("font_color", Color(0.85, 0.65, 0.2))
+		habitation_section.add_child(_migrate_blocked_label)
 
 	var body_id: String = body.id
 	var zone: Dictionary = Habitation.get_zone(body_id)
@@ -590,6 +670,20 @@ func _update_habitation_section(body: Dictionary) -> void:
 	]
 	_habitation_stability_label.text = "政情値：%d" % roundi(zone.stability)
 	_habitation_pollution_label.text = "汚染濃度：%d" % roundi(body.get("pollution", 0.0))
+	_habitation_discontent_label.text = "不満：%d" % roundi(zone.get("discontent", 0.0))
+
+	var riot_text: String = Habitation.riot_message(body_id)
+	var reminder_text: String = Habitation.farm_reminder_message(body_id) if riot_text == "" else ""
+	if riot_text != "":
+		_habitation_riot_label.visible = true
+		_habitation_riot_label.text = "⚠ %s" % riot_text
+		_habitation_riot_label.add_theme_color_override("font_color", Color(0.9, 0.35, 0.3))
+	elif reminder_text != "":
+		_habitation_riot_label.visible = true
+		_habitation_riot_label.text = "⚠ %s" % reminder_text
+		_habitation_riot_label.add_theme_color_override("font_color", Color(0.85, 0.65, 0.2))
+	else:
+		_habitation_riot_label.visible = false
 
 	## action_button（調査船・菌の派遣）と同じ「移動中は押せない」を移民船にも適用する。
 	## 以前はHabitation.can_migrate()（空き容量があるか）だけを見ていたため、居住区に
@@ -599,11 +693,15 @@ func _update_habitation_section(body: Dictionary) -> void:
 	if migrate_mission != null:
 		_migrate_button.text = "移民船移動中（残り%d日）" % migrate_mission.days_left
 		_migrate_button.disabled = true
+		_migrate_blocked_label.visible = false
 	else:
 		_migrate_button.text = "移民船を送る（%s）" % _cost_text(
 			Missions.MIGRATE_COST, Missions.MIGRATE_METAL_COST, Missions.MIGRATE_RARE_COST
 		)
-		_migrate_button.disabled = not Habitation.can_migrate(body_id)
+		var blocked_reason: String = Habitation.migration_blocked_reason(body_id)
+		_migrate_button.disabled = blocked_reason != ""
+		_migrate_blocked_label.visible = blocked_reason != ""
+		_migrate_blocked_label.text = "⚠ %s" % blocked_reason
 	for connection in _migrate_button.pressed.get_connections():
 		_migrate_button.pressed.disconnect(connection.callable)
 	_migrate_button.pressed.connect(func():
@@ -905,8 +1003,20 @@ func _update_moon_view_button(body: Dictionary) -> void:
 	## 詳細パネルだけを見ていては目標を見失う（orbit_map.gd _refresh_event_target_marker()の
 	## 太陽系マップ版と同じ問題の詳細パネル版）。衛星ビューリンクをplanet_dot.gd
 	## event_targetと同じ金色パルスで光らせ、「この先に用がある」ことを示す。
+	##
+	## host_id一致だけで判定すると、トロヤ群（軌道計算のためhost_idはchronos/jupiter等を
+	## 持つが、太陽系マップに自分の点を持ち衛星ビューを経由しない）まで「衛星ビューに
+	## 用がある」扱いになってしまう不具合があった（地球に代謝株を送った直後、次の目標が
+	## earth_trojansなのに地球の衛星ビューリンクが光っていた）。body.moons[]に実際に
+	## 含まれるかどうかで判定する（orbit_map.gd _resolve_visible_id()が先に_dots直接一致を
+	## 見てからhost_idに落ちるのと同じ考え方）。
 	var target_id: String = Events.get_active_event().get("target_id", "")
-	var target_is_my_moon: bool = target_id != "" and Bodies.find_body(target_id).get("host_id", "") == planet_id
+	var target_is_my_moon: bool = false
+	if target_id != "":
+		for m in body.get("moons", []):
+			if m.id == target_id:
+				target_is_my_moon = true
+				break
 	moon_view_icon.set_pulsing(target_is_my_moon)
 	moon_view_link.add_theme_color_override(
 		"font_color", UiStyle.LINK_HOVER_COLOR if target_is_my_moon else UiStyle.LINK_COLOR

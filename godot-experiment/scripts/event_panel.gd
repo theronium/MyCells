@@ -6,6 +6,10 @@ extends PanelContainer
 ## 単純に毎回テキストを上書きすると片方が一瞬で消えて見えなくなる。
 ## そのためキュー化し、閉じるボタンで1件ずつ確認していく形にする。
 
+## main.gdのイベント一覧メニューボタンに未確認バッジを出すための通知（未処理の
+## キュー件数）。「イベント一覧に未確認数を表示させて光らせる」という要望への対応。
+signal queue_changed(count: int)
+
 @onready var title_label: Label = $Margin/VBox/Header/Title
 @onready var close_button: Button = $Margin/VBox/Header/CloseButton
 @onready var scroll_content: ScrollContainer = $Margin/VBox/ScrollContent
@@ -23,6 +27,8 @@ func _ready() -> void:
 	Events.event_started.connect(_on_event_started)
 	Events.event_completed.connect(_on_event_completed)
 	Events.chain_completed.connect(_on_chain_completed)
+	Events.event_became_reachable.connect(_on_event_became_reachable)
+	Habitation.riot_started.connect(_on_riot_started)
 
 	# Eventsはオートロードなので先に_ready()が走っており、最初のevent_startedは
 	# 接続前に発火済み。現在アクティブなイベントを取り直して追いつく
@@ -33,6 +39,7 @@ func _ready() -> void:
 ## イベントだけを取り直して表示し直す（無ければ非表示のまま）。
 func resync() -> void:
 	_queue.clear()
+	queue_changed.emit(0)
 	visible = false
 	var active: Dictionary = Events.get_active_event()
 	if not active.is_empty():
@@ -57,6 +64,21 @@ func _event_body_with_reward(event: Dictionary) -> String:
 func _on_event_started(event: Dictionary) -> void:
 	_enqueue(event.title, _event_body_with_reward(event))
 
+## Events.event_became_reachable用：_active_idに選ばれず背景で進行中になっただけの
+## イベント（mars_06_terraform_complete等）も、一度は必ずウィンドウで知らせる。
+func _on_event_became_reachable(event: Dictionary) -> void:
+	_enqueue(event.title, _event_body_with_reward(event))
+
+## overlay_panel.gd「イベント一覧」用：一覧の項目をクリックしたときに、そのイベントの
+## 本文をもう一度ウィンドウ表示する。達成演出（celebration_image/body）は完了通知
+## 専用の演出なのでここでは使わない──「読み返したい」という単純な再表示要求のため、
+## 通常表示（_event_body_with_reward()、reward付記込み）のまま出す。
+func show_event(event_id: String) -> void:
+	var event: Dictionary = Events.get_event(event_id)
+	if event.is_empty():
+		return
+	_enqueue(event.title, _event_body_with_reward(event))
+
 func _on_event_completed(event_id: String) -> void:
 	var event: Dictionary = Events.get_event(event_id)
 	var image_path: String = event.get("celebration_image", "")
@@ -64,17 +86,29 @@ func _on_event_completed(event_id: String) -> void:
 	var body: String = event.get("celebration_body", "目標を達成しました。")
 	_enqueue("達成：%s" % event.get("title", ""), body, image)
 
+## Habitation.riot_started用：暴動発生の瞬間に通知する（design/habitation.md「暴動
+## イベント」）。detail_panel.gdの警告表示は該当天体を開いていないと気付けない、という
+## 指摘への対応。RIOT_REASON_TEXTで「何が起きたか」、RIOT_GUIDANCE_TEXTで「どうすれば
+## よいか」を続けて表示する。
+func _on_riot_started(body_id: String, reason: String) -> void:
+	var body_name: String = Bodies.find_body(body_id).get("name", body_id)
+	var headline: String = String(Habitation.RIOT_REASON_TEXT.get(reason, "")) % body_name
+	var guidance: String = String(Habitation.RIOT_GUIDANCE_TEXT.get(reason, ""))
+	_enqueue("暴動発生：%s" % body_name, "%s\n\n%s" % [headline, guidance])
+
 func _on_chain_completed() -> void:
 	_enqueue("チュートリアル完了", "基本操作はここまでです。恒星系マップを自由に探索してみましょう。")
 
 func _enqueue(title: String, body: String, image: Texture2D = null) -> void:
 	_queue.append({"title": title, "body": body, "image": image})
+	queue_changed.emit(_queue.size())
 	if not visible:
 		_show_front()
 
 func _advance() -> void:
 	if not _queue.is_empty():
 		_queue.pop_front()
+	queue_changed.emit(_queue.size())
 	if _queue.is_empty():
 		visible = false
 	else:

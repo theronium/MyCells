@@ -136,6 +136,10 @@ text = "収支"
 layout_mode = 2
 text = "イベント"
 
+[node name="HistoryButton" type="LinkButton" parent="VBoxRoot/MenuBar/MenuHBox"]
+layout_mode = 2
+text = "履歴年表"
+
 [node name="SaveButton" type="LinkButton" parent="VBoxRoot/MenuBar/MenuHBox"]
 layout_mode = 2
 text = "セーブ"
@@ -291,6 +295,11 @@ layout_mode = 2
 autowrap_mode = 3
 
 [node name="EnvSection" type="VBoxContainer" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
+layout_mode = 2
+theme_override_constants/separation = 2
+visible = false
+
+[node name="MiningSection" type="VBoxContainer" parent="DetailPanel/Margin/RootVBox/Columns/LeftScroll/LeftColumn"]
 layout_mode = 2
 theme_override_constants/separation = 2
 visible = false

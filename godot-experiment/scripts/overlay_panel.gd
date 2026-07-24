@@ -4,11 +4,13 @@ extends PanelContainer
 ## 同じ枠組みで表示する。design/ui.md の想定する4メニュー相当（技術ツリーは未実装スタブ）。
 
 signal species_picked(keys: Array, labels: Array)
+signal resource_picked(keys: Array)
 signal save_requested(display_name: String)
 signal overwrite_requested(filename: String)
 signal load_requested(filename: String)
 signal delete_save_requested(filename: String)
 signal new_game_requested()
+signal event_reopen_requested(event_id: String)
 
 @onready var header_title: Label = $Margin/VBox/Header/HeaderTitle
 @onready var close_button: Button = $Margin/VBox/Header/CloseButton
@@ -205,23 +207,39 @@ func show_survey() -> void:
 		_add_label("%s -> %s：残り%d日" % [kind_label, m.target_name, m.days_left])
 	visible = true
 
-## 未完了（進行中・未開始）のイベントだけを一覧表示する。完了済みは表示しない。
+## 進行中のイベントだけを一覧表示する。完了済み・未開始（先の分岐・隠しイベント）は
+## 表示しない──未開始まで表示すると、requires_titleの一覧を辿るだけで先々のイベント
+## タイトルが全部見えてしまい、隠しイベント（events.md「発見・接触系」等の低確率イベント
+## 含む）まで事前に割れてしまうため。タイトルをクリックするとevent_panel.gdの
+## ウィンドウでもう一度読み返せる（event_reopen_requested経由、main.gdがevent_panel.
+## show_event()へ橋渡しする）。
 func show_events() -> void:
 	header_title.text = "イベント一覧"
 	_clear_content()
 	var shown := 0
 	for entry in Events.chain_status():
-		if entry.state == "完了":
+		if entry.state != "進行中":
 			continue
 		shown += 1
-		if entry.state == "未開始" and entry.requires_title != "":
-			_add_label("%s（未開始・要：%s 達成）" % [entry.title, entry.requires_title], true)
-		else:
-			_add_label("%s（%s）" % [entry.title, entry.state], true)
-			if entry.state == "進行中":
-				_add_label(entry.body, true)
+		var title_btn := UiStyle.make_link(entry.title)
+		title_btn.pressed.connect(func(): event_reopen_requested.emit(entry.id))
+		content.add_child(title_btn)
+		_add_label(entry.body, true)
 	if shown == 0:
-		_add_label("現在、未完了のイベントはありません。")
+		_add_label("現在、進行中のイベントはありません。")
+	visible = true
+
+## 履歴年表（HistoryLog）。イベント達成・暴動発生を発生日の古い順（＝実際に起きた順）に
+## 一覧表示する。「イベント一覧」（show_events()、CHAIN内の現在の状態を見る）とは違い、
+## こちらは既に起きたことの記録なので完了/未完了のフィルタは無く単純に全件出す。
+func show_history() -> void:
+	header_title.text = "履歴年表"
+	_clear_content()
+	if HistoryLog.entries.is_empty():
+		_add_label("まだ記録がありません。")
+	for entry in HistoryLog.entries:
+		var prefix: String = "⚠" if entry.category == "riot" else "🏆"
+		_add_label("%d年%d月%d日 %s %s" % [entry.year, entry.month, entry.day, prefix, entry.text], true)
 	visible = true
 
 ## TODO.md「セーブ＆ロード機能（複数スロット）」。固定スロットではなく、任意個数の
@@ -716,4 +734,65 @@ func _confirm_species_picked(spinboxes: Dictionary) -> void:
 	if keys.is_empty():
 		return
 	species_picked.emit(keys, labels)
+	visible = false
+
+## 資源調査採掘船（Mining/mining.gd）の資源選択。species_pickerと違い数量の概念が無く
+## （選んだ資源のうちどれか1つを見つけた時点で終了するだけ）、CheckBoxのon/offだけで
+## 済む。コストはSURVEY_COSTの固定額（何種類選んでも船1隻ぶんの費用は変わらない）。
+func show_resource_picker(body: Dictionary) -> void:
+	header_title.text = "%s で採掘する資源を選択" % body.name
+	_clear_content()
+	_add_label("選んだ資源のうち、最初に見つかったものが採掘対象になります。", true)
+
+	var checkboxes: Dictionary = {}  # resource_key -> CheckBox
+	var confirm_button := Button.new()
+	for key in Mining.RESOURCE_KEYS:
+		var check := CheckBox.new()
+		check.text = Mining.RESOURCE_LABELS[key]
+		check.disabled = Mining.is_active(body.id, key)
+		if check.disabled:
+			check.text += "（採掘中）"
+		check.toggled.connect(func(_v): _update_resource_confirm(confirm_button, checkboxes))
+		content.add_child(check)
+		checkboxes[key] = check
+
+	content.add_child(HSeparator.new())
+	confirm_button.pressed.connect(func(): _confirm_resource_picked(checkboxes))
+	content.add_child(confirm_button)
+	_update_resource_confirm(confirm_button, checkboxes)
+	visible = true
+
+func _update_resource_confirm(button: Button, checkboxes: Dictionary) -> void:
+	var count: int = 0
+	for key in checkboxes:
+		if checkboxes[key].button_pressed:
+			count += 1
+	if count == 0:
+		button.text = "資源を選択してください"
+		button.disabled = true
+		return
+	var text := "採掘船を送る（%s）" % _resource_cost_text()
+	if not Economy.can_afford(Missions.SURVEY_COST, Missions.SURVEY_METAL_COST, Missions.SURVEY_RARE_COST):
+		text = "資金が不足しています（%s）" % text
+		button.disabled = true
+	else:
+		button.disabled = false
+	button.text = text
+
+func _resource_cost_text() -> String:
+	var text := "⚡%d EU" % int(Missions.SURVEY_COST)
+	if Missions.SURVEY_METAL_COST > 0.0:
+		text += "・⛏️%d" % int(Missions.SURVEY_METAL_COST)
+	if Missions.SURVEY_RARE_COST > 0.0:
+		text += "・💎%d" % int(Missions.SURVEY_RARE_COST)
+	return text
+
+func _confirm_resource_picked(checkboxes: Dictionary) -> void:
+	var keys: Array = []
+	for key in Mining.RESOURCE_KEYS:
+		if checkboxes.has(key) and checkboxes[key].button_pressed:
+			keys.append(key)
+	if keys.is_empty():
+		return
+	resource_picked.emit(keys)
 	visible = false

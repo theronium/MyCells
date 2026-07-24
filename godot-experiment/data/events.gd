@@ -30,6 +30,15 @@ extends Node
 signal event_started(event: Dictionary)
 signal event_completed(event_id: String)
 signal chain_completed()
+## requiresを満たして「進行中」になった全イベントに1回ずつ発火する（_active_idに
+## 選ばれるかどうかは問わない）。event_startedは_try_start_next()が選んだ単一の
+## _active_idにしか飛ばないため、mars_06_terraform_complete等「あえて後方に置いて
+## _active_idを譲る」背景イベント（ファイル冒頭コメント参照）が進行中になっても
+## ウィンドウが一切立ち上がらず、プレイヤーがその存在に気付けない問題があった
+## （「火星テラフォーミングがイベントに登場してもウィンドウが立ち上がらない」という
+## 指摘）。event_panel.gdがこれも聞いて同じキューに積むことで、_active_idかどうかに
+## 関わらず「進行中になった」ことを漏れなく通知する。
+signal event_became_reachable(event: Dictionary)
 
 ## constにできない：checkのラムダ（func():...）はコンパイル時定数式として扱われないため
 ## （GDScriptの制約）。読み取り専用として使うだけなのでstatic varで代用する。
@@ -75,6 +84,24 @@ static var CHAIN := [
 		"check": func() -> bool:
 			for d in Bodies.find_body("earth_trojans").get("discovered", []):
 				if Colonies.has_colony(d.id):
+					return true
+			return false,
+	},
+	## 資源調査採掘船（Mining/mining.gd）のチュートリアル紹介。tutorial_03と同じrequires
+	## （tutorial_02_survey_trojans）を共有する並行分岐だが、あえてtutorial_03より後ろに
+	## 置く──採掘は菌を送る本筋とは独立したオプション行動なので、_try_start_next()の
+	## 「現在の目標」をtutorial_03から奪わない（moon_10_farm_harvestで踏んだ「先に置くと
+	## 本筋を塞ぐ」問題の逆で、今回は意図的に背景イベント側に回す）。それでも
+	## event_became_reachable経由でウィンドウ通知は出る（events.gdファイル冒頭コメント・
+	## PITFALLS.md「9.」参照）ため、存在に気付けないという問題は起きない。
+	{
+		"id": "tutorial_04_mining_trojans",
+		"title": "チュートリアル：資源を採掘する",
+		"body": "発見した天体は、菌を送るだけでなく資源調査採掘船で資源を探すこともできます。発見済み天体を1つ選び、「資源調査採掘船を送る」からEU・金属・レアメタルを選んで送ってみましょう。見つかった資源は翌月から追加の収入になります。",
+		"requires": "tutorial_02_survey_trojans", "target_id": "earth_trojans",
+		"check": func() -> bool:
+			for d in Bodies.find_body("earth_trojans").get("discovered", []):
+				if not Mining.status_for(d.id).is_empty():
 					return true
 			return false,
 	},
@@ -155,7 +182,7 @@ static var CHAIN := [
 	{
 		"id": "moon_09_send_migrants",
 		"title": "月移民：移民船を送る",
-		"body": "居住区の準備が整いました。管理区域欄の「移民船を送る」を実行してください。到着すると月に人類の人口が発生します──地球から最も近く、重力の負荷も入門向けに調整された、人類にとって最初の移民先です。",
+		"body": "居住区の準備が整いました。管理区域欄の「移民船を送る」を実行してください。到着すると月に人類の人口が発生します──地球から最も近く、重力の負荷も入門向けに調整された、人類にとって最初の移民先です。\n\nなお、月間収支が+400EU未満の間は移民船を送れません（移民先の維持費ものしかかるため、赤字ギリギリの状態で移民すると資金不足に陥りやすいための安全策です）。収支に余裕が無い場合は、時間経過で資源を貯めてから実行してください。",
 		"requires": "moon_08_build_dome_and_habitat", "target_id": "luna",
 		"check": func() -> bool:
 			return Habitation.get_zone("luna").population > 0.0,
@@ -167,6 +194,38 @@ static var CHAIN := [
 		## 他のイベントには無い任意フィールド（無ければ通常表示のまま）。
 		"celebration_image": "res://images/moon_migration_touchdown.webp",
 		"celebration_body": "月面基地に、人類として初めての定住者が降り立ちました。地球を仰ぎ見るドームの下で、新しい生活が始まります。",
+	},
+	## 農場収穫イベント（design/habitation.md「不満」「暴動イベント」開発時の追加要望：
+	## 移民イベントで居住区・造船所以外の建物の役割も示したい、に対応）。mars_00_fungal_prep
+	## と同じrequires（moon_09_send_migrants）を共有するが、あえてこちらを先に置く。
+	## CHAIN後方（mars_10/venus_10と同じ並び）に置いていた旧版は、requiresを満たした瞬間
+	## _try_start_next()がより手前にあるmars_00_fungal_prep等を_active_idに選んでしまい、
+	## 「農場を建てよう」という案内が一度もHUDに表示されないまま背景で完了する不具合が
+	## あった。月移民はチュートリアルの一直線の流れなので、農場を建てるまでこちらを
+	## _active_idに留める（mars_10/venus_10は移民自体が自由操作任せで、同じ扱いにすると
+	## 逆にvenus_07等をいつまでも塞いでしまうため、そちらは後方に置いたまま据え置く）。
+	{
+		"id": "moon_10_farm_harvest",
+		"title": "月移民：農場の役割",
+		## 居住区のエリア（moon_08で作った1エリア目）は既にジオデシックドームで埋まっている
+		## ため、農場は「別のエリアに新しいドームを建ててから」でないと着工できない
+		## （施設はarea_has_terasphere()を満たすエリアにしか建てられない、can_build_at()参照）。
+		## この「農場にも専用ドームが要る」という隠れコストにプレイヤーが気付けず、資金不足で
+		## 暴動まで間に合わないという指摘が実際にあったため、本文で明示する。
+		"body": "月の管理区域で、空いている別のエリアにジオデシックドームを建設し、同じエリアに農場を建設してください（居住区のエリアは既にドームで埋まっているため、農場には新しいドームが必要です）。農場を建設すると、食料の星間流通コストが解消されるだけでなく、住民の定着が進みやすくなります（食料不足による暴動の猶予期間は移民から6ヶ月です）。",
+		"requires": "moon_09_send_migrants", "target_id": "luna",
+		## GEODESIC_COST(4000EU/100金属/30レア)＋Habitation.FACILITIES["farm"]（2500EU/60金属/
+		## 10レア）＝6500EU/160金属/40レアを満額＋余裕で覆う。以前は農場単体（2500EU）分しか
+		## 見ておらず、「農場にも専用ドームが要る」という隠れコストを見落として資金不足の
+		## まま暴動化する不具合があった（実プレイでの指摘・実際に経済シミュレーションで
+		## 再現・確認済み）。
+		"reward": {"eu": 7000.0, "metal": 170.0, "rare_metal": 45.0},
+		"check": func() -> bool:
+			for a in Habitation.get_zone("luna").areas:
+				if a.facility == "farm":
+					return true
+			return false,
+		"celebration_body": "農場の収穫が安定し、月面基地に追加の定住者が加わりました。",
 	},
 	{
 		"id": "mars_00_fungal_prep",
@@ -328,15 +387,60 @@ static var CHAIN := [
 		"check": func() -> bool:
 			return Federation.has_inner_relay(),
 	},
+	## 農場収穫イベント（design/habitation.md「不満」「暴動イベント」開発時の追加要望：
+	## 移民イベントで居住区・造船所以外の建物の役割も示したい、に対応）。火星・金星は
+	## 移民自体がプレイヤーの自由操作任せ（下記mars_10のコメント参照）で、いつ満たされるか
+	## 読めないため、CHAIN後方に置いてプレイヤー操作を必要としない背景イベントのまま扱う
+	## （ファイル冒頭コメントの「背景イベントは後ろに置く」方針）。月版（moon_10_farm_harvest）
+	## だけはmoon_09_send_migrantsの直後（このファイルの上の方）に置いている──月移民は
+	## チュートリアルの一直線の流れなので、農場を建てるまで_active_idとしてHUDに留まり続けて
+	## 欲しい（後方に置くとmars_00_fungal_prep等、requiresを共有する先の分岐に_active_idを
+	## 奪われ、「農場を建てよう」という案内が一度もプレイヤーの目に触れないまま完了する
+	## 不具合があった）。人口ボーナスはrewardフィールドではなくevent_completedシグナル経由で
+	## Habitation._on_event_completed()が付与する（理由はhabitation.gd側のコメント参照：
+	## mars_10/venus_10は_active_idにならないまま完了しうるため）。
+	{
+		"id": "mars_10_farm_harvest",
+		"title": "火星移民：農場の役割",
+		## 火星・金星には月のような専用の「移民船を送る」チュートリアルステップが無く
+		## （federation_00_formedのコメント参照）、既存のHabitation自由操作を経由して
+		## プレイヤーが自発的に移民させる前提のため、checkでpopulation>0まで含めて判定する。
+		"body": "火星に移民し、管理区域に農場を建設すると、住民の定着が進みやすくなります（居住区のエリアは既にドームで埋まっているため、農場には空いている別のエリアに新しいドームを建ててからになります）。",
+		"requires": "mars_05_dispatch", "target_id": "mars",
+		"check": func() -> bool:
+			if Habitation.get_zone("mars").population <= 0.0:
+				return false
+			for a in Habitation.get_zone("mars").areas:
+				if a.facility == "farm":
+					return true
+			return false,
+		"celebration_body": "農場の収穫が安定し、火星の管理区域に追加の定住者が加わりました。",
+	},
+	{
+		"id": "venus_10_farm_harvest",
+		"title": "金星移民：農場の役割",
+		"body": "金星に移民し、管理区域に農場を建設すると、住民の定着が進みやすくなります（居住区のエリアは既にドームで埋まっているため、農場には空いている別のエリアに新しいドームを建ててからになります）。",
+		"requires": "venus_07_metabolism_dispatch", "target_id": "venus",
+		"check": func() -> bool:
+			if Habitation.get_zone("venus").population <= 0.0:
+				return false
+			for a in Habitation.get_zone("venus").areas:
+				if a.facility == "farm":
+					return true
+			return false,
+		"celebration_body": "農場の収穫が安定し、金星の管理区域に追加の定住者が加わりました。",
+	},
 ]
 
 var _completed: Dictionary = {}
 var _active_id: String = ""
 var _finished: bool = false
 var _rewarded: Dictionary = {}  # event id -> true（開始時報酬を既に付与済みか）
+var _announced: Dictionary = {}  # event id -> true（event_became_reachableを発火済みか）
 
 func _ready() -> void:
 	_try_start_next()
+	_announce_newly_reachable()
 
 ## 「ニューゲーム」用。
 func reset() -> void:
@@ -344,7 +448,9 @@ func reset() -> void:
 	_active_id = ""
 	_finished = false
 	_rewarded = {}
+	_announced = {}
 	_try_start_next()
+	_announce_newly_reachable()
 
 func current_objective_text() -> String:
 	if _active_id == "":
@@ -383,14 +489,17 @@ func chain_status() -> Array:
 		else:
 			state = "未開始"
 		result.append({
-			"title": event.title, "body": event.body, "state": state,
+			"id": event.id, "title": event.title, "body": event.body, "state": state,
 			"requires_title": _find(event.requires).get("title", ""),
 		})
 	return result
 
 ## save_system.gd用。
 func get_save_state() -> Dictionary:
-	return {"completed": _completed, "active_id": _active_id, "finished": _finished, "rewarded": _rewarded}
+	return {
+		"completed": _completed, "active_id": _active_id, "finished": _finished,
+		"rewarded": _rewarded, "announced": _announced,
+	}
 
 ## save_system.gd用。_active_id・_finishedはセーブから復元せず、_completedだけを
 ## 復元してから_try_start_next()で毎回組み直す。CHAINにこのセーブ後に新しいイベントが
@@ -404,9 +513,14 @@ func get_save_state() -> Dictionary:
 func load_save_state(data: Dictionary) -> void:
 	_completed = data.get("completed", {})
 	_rewarded = data.get("rewarded", {})
+	## announced未保存の旧セーブ（この機能追加前）は空辞書から始まるため、既に進行中の
+	## 背景イベントがロード直後に一括で通知され直す（「見逃していた分の追いつき通知」
+	## として許容する、_rewardedと違って再付与のような実害は無いため）。
+	_announced = data.get("announced", {})
 	_active_id = ""
 	_finished = false
 	_try_start_next()
+	_announce_newly_reachable()
 
 ## Missions完了などゲーム状態が変わった後に呼ぶ。_active_idだけでなくCHAIN全体を毎回
 ## 先頭から見直し、requiresを満たし・check()も真になっているイベントを連鎖的に完了させる。
@@ -440,6 +554,21 @@ func check_progress() -> void:
 			advanced = true
 	if advanced:
 		_try_start_next()
+	_announce_newly_reachable()
+
+## event_became_reachable用：CHAINを走査し、「未完了かつrequiresを満たしたが、まだ
+## 通知していない」イベントを見つけて1回だけ発火する。_active_idは既にevent_startedで
+## 別途通知されるためスキップする（同じイベントに2つポップアップが出る二重通知を防ぐ）。
+func _announce_newly_reachable() -> void:
+	for event in CHAIN:
+		if _completed.has(event.id):
+			continue
+		if event.requires != "" and not _completed.has(event.requires):
+			continue
+		if event.id == _active_id or _announced.has(event.id):
+			continue
+		_announced[event.id] = true
+		event_became_reachable.emit(event)
 
 func _find(id: String) -> Dictionary:
 	for event in CHAIN:
