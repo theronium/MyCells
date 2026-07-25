@@ -67,6 +67,11 @@ func discover_and_start(swarm_id: String, resource_key: String) -> Dictionary:
 	var new_body: Dictionary = Bodies.discover_new_body(swarm_id)
 	if new_body.is_empty():
 		return {}
+	## 採掘発見天体は埋蔵量が尽きれば実質的に用済みになる一時的な天体のため、通常の
+	## 調査発見天体と区別するタグを付ける（detail_panel.gdの「発見済み天体」一覧から
+	## 除外する判定に使う。指摘：「調査と同じ経路で追加されるため、菌を送れたり
+	## エリアに建物を建てられてしまう」）。
+	new_body["kind"] = "mining"
 
 	var comp_key: String = new_body.get("composition", "")
 	var field: String = "energy" if resource_key == "eu" else resource_key

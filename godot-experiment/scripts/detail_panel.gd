@@ -107,13 +107,18 @@ func show_body(body: Dictionary) -> void:
 
 ## 群自身を見ていても、群の発見済み天体（一覧の1件）を見ていても、常に同じ一覧を
 ## 表示する。一覧の「見る」から個別天体に切り替えても一覧自体を手放さないための鍵。
+## 採掘発見天体（kind=="mining"）はここで除外する──入植も建設もできない一時的な
+## 天体で、稼働状況は群自身の「資源採掘」欄に既に表示されているため、個別に「見る」で
+## 開けるようにする意味が無い（枯渇後は埋蔵量表示も消え、事実上跡形なく消える）。
 func _discovered_items_for(body: Dictionary) -> Array:
+	var list: Array = []
 	if Bodies.is_swarm(body.id):
-		return body.get("discovered", [])
-	var host_id: String = body.get("host_id", "")
-	if host_id != "" and Bodies.is_swarm(host_id):
-		return Bodies.find_body(host_id).get("discovered", [])
-	return []
+		list = body.get("discovered", [])
+	else:
+		var host_id: String = body.get("host_id", "")
+		if host_id != "" and Bodies.is_swarm(host_id):
+			list = Bodies.find_body(host_id).get("discovered", [])
+	return list.filter(func(item): return item.get("kind", "") != "mining")
 
 ## 発見済み天体（群の子）を見ている間だけ、元の群自身に戻れるリンクを出す。
 func _update_swarm_back_link(body: Dictionary) -> void:
