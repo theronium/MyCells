@@ -369,7 +369,10 @@ func _on_mission_completed(target_id: String, kind: String, species_keys: Array,
 		Habitation.add_population(target_id, Research.population_per_ship())
 		Bodies.find_body(target_id)["purpose"] = "住"
 	elif kind == "mine":
-		Mining.start_extraction(target_id, resource_key)
+		# target_idは群自身（Bodies.is_swarm()）。発見した新規天体はdiscover_and_start()の
+		# 戻り値だが、main.gd側では特に使わない（一覧はBodies側のdiscovered配列を都度
+		# 参照するdetail_panel.gd _discovered_items_for()が自動的に拾う）。
+		Mining.discover_and_start(target_id, resource_key)
 
 	orbit_map.refresh_dot(target_id)
 	if detail_panel.is_relevant(target_id):

@@ -52,6 +52,15 @@ func _ready() -> void:
 	## ポップアップが閉じたタイミング（閉じるボタン・外側クリックどちらでも発火する
 	## popup_hideを使う）で選択解除し、次のクリックで必ずnode_selectedが飛ぶようにする。
 	tech_detail_popup.popup_hide.connect(_deselect_tech_graph_nodes)
+	## 「技術ツリーの残り日数が閉じ直さないと変わらない」という指摘への対応。
+	## tech_developed（実際にレベルが上がった瞬間）だけでは開発中の「残りN日」表示が
+	## 日々減っていく様子を反映できないため、日次のday_ticked側でも開いている間だけ
+	## 更新する（閉じている間は_tech_graph_has_nodes()すら初回まで存在しないため、
+	## 無駄な処理を避けられる）。
+	Research.day_ticked.connect(func():
+		if visible and tech_graph.visible and _tech_graph_has_nodes():
+			_refresh_tech_graph_status()
+	)
 	visible = false
 
 func _deselect_tech_graph_nodes() -> void:
@@ -354,10 +363,15 @@ func _tech_graph_has_nodes() -> bool:
 			return true
 	return false
 
+## tech_id -> Tween。「技術ツリーイベントで対象ツリーを光らせる」という要望への対応
+## （detail_panel.gd _update_event_glow()・UiStyle.apply_glow()と同じ方式）。
+var _tech_glow_tweens: Dictionary = {}
+
 ## _build_tech_graph()を経ずに、既存ノードのレベル表示・色だけを最新化する（構造＝
 ## フレーム・ノード配置・接続線はTECH/BRANCHESが不変な限り変わらないため作り直す必要が
 ## 無い。show_tech_tree()のコメント・_build_tech_graph()のコメント参照）。
 func _refresh_tech_graph_status() -> void:
+	var hints: Array = Events.reachable_hint_tech()
 	for child in tech_graph.get_children():
 		if not (child is GraphNode):
 			continue
@@ -374,6 +388,18 @@ func _refresh_tech_graph_status() -> void:
 			child.self_modulate = Color(1, 1, 1, 0.5)
 		else:
 			child.self_modulate = Color(1, 1, 1, 1)
+
+		## イベント側がhint_techでまだ必要としている技術を金色で光らせる。modulateは
+		## self_modulateとは独立に乗算されるため、上のステータス配色（緑/半透明/白）とは
+		## 競合しない。ロック中（前提未達成）のノードは光らせない──まだ押せないのに
+		## 押せそうに見えてしまうため（geodesic_domeが重力順応技術待ちの間、等）。
+		var is_hinted := false
+		for hint in hints:
+			if hint.tech_id == tech_id and lv < int(hint.min_level):
+				is_hinted = true
+				break
+		var glow_active: bool = is_hinted and Research.is_unlocked(tech_id)
+		_tech_glow_tweens[tech_id] = UiStyle.apply_glow(child, glow_active, _tech_glow_tweens.get(tech_id))
 
 ## ブランチ(Research.BRANCHES)ごとにGraphFrameを1つ作り、そのブランチに属する技術を
 ## 縦に並べる。ブランチ間は横方向にずらして配置する簡易レイアウト（自動整列はしない）。
@@ -428,6 +454,10 @@ func _build_tech_graph() -> void:
 		for req in Research.TECH[tech_id].get("requires", []):
 			if tech_graph.has_node(NodePath(req.tech_id)) and tech_graph.has_node(NodePath(tech_id)):
 				tech_graph.connect_node(req.tech_id, 0, tech_id, 0)
+
+	## _make_tech_graph_node()は初期の状態色（緑/半透明）しか設定しない。hint_techの
+	## 発光はここでまとめて適用する（_refresh_tech_graph_status()と二重管理にしない）。
+	_refresh_tech_graph_status()
 
 func _make_tech_graph_node(tech_id: String) -> GraphNode:
 	var tech: Dictionary = Research.TECH[tech_id]
@@ -566,6 +596,16 @@ func show_help() -> void:
 	)
 	content.add_child(HSeparator.new())
 
+	_add_label("産出を増やすには")
+	_add_label(
+		"EUに余裕がある（月次収支が黒字で、当面使う予定も無い）場合は、まだ送っていない" +
+		"株を追加で派遣する（増援を送る）のが有効です。コロニー全体の個体数が増える分、" +
+		"EU・金属・レアメタルを含む月次産出も増えます。技術開発待ち・資源蓄積待ちのように" +
+		"「時間経過で待つだけ」の局面ほど、EUの使い道として効果的です。",
+		true
+	)
+	content.add_child(HSeparator.new())
+
 	_add_label("菌の適合率と個体数")
 	_add_label(
 		"適合率20%未満が続くと個体数は減っていきます。菌選択画面で株数を増やして送る・" +
@@ -646,6 +686,15 @@ func show_species_picker(body: Dictionary) -> void:
 	header_title.text = "%s へ%s菌種と数を選択" % [body.name, verb]
 	_clear_content()
 
+	## この天体を対象にした「進行中」イベント（Events.reachable_hint_species()、
+	## _active_idかどうかは問わない）がhint_speciesを明示している場合はその株を金色で
+	## 光らせる（「選択する菌も光らせておきたい」という要望への対応）。compat順の
+	## 「おすすめ」だけだと、適合率最上位が必ずしもイベントの目的株とは限らず紛らわしい
+	## ため、events.gd側の意図をそちらより優先して示す。get_active_event()（単一の
+	## 「現在の目標」）だけを見ると、並行分岐で_active_idに選ばれなかった側のヒントを
+	## 見逃してしまう（detail_panel.gd _update_event_glow()と同じ理由）。
+	var hint_species: Array = Events.reachable_hint_species(body.id)
+
 	var ranked: Array = []
 	for strain in Strains.BASE_STRAINS:
 		var compat: float = Compat.effective_compatibility(body, strain)
@@ -654,46 +703,89 @@ func show_species_picker(body: Dictionary) -> void:
 
 	_add_label("適合率が低い株は、数を増やして送ると適応が発現するまでの猶予を稼げます。", true)
 
-	var spinboxes: Dictionary = {}  # key -> SpinBox
+	## 以前はSpinBoxの上下矢印で株数を選ばせていたが、「小さくて押すのが面倒」という
+	## 指摘があったため、－／＋の大きなボタンに置き換える（左右に並ぶぶん、上下矢印より
+	## タップ領域を広く取れる）。加えて「菌の名前をクリックしたら+1されるように」という
+	## 要望にも対応し、株名のラベル自体も＋ボタンと同じ+1操作を受け付ける。
+	var quantities: Dictionary = {}  # key -> int（0〜MAX_DISPATCH_QTY）
 	var confirm_button := Button.new()
 
 	for i in range(ranked.size()):
 		var strain: Dictionary = ranked[i].strain
 		var compat: float = ranked[i].compat
+		var is_hinted: bool = strain.key in hint_species
 		var suffix: String = "（おすすめ）" if i == 0 else ""
 		if compat < 0.2:
 			suffix = "（適合率が低いので複数推奨）"
+		if is_hinted:
+			suffix = "（このイベントで必要）"
 
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
-		var spin := SpinBox.new()
-		spin.min_value = 0
-		spin.max_value = MAX_DISPATCH_QTY
-		spin.step = 1
-		spin.value = 0
-		spin.custom_minimum_size = Vector2(64, 0)
-		spin.value_changed.connect(func(_v): _update_dispatch_confirm(confirm_button, spinboxes))
-		row.add_child(spin)
-		var label := Label.new()
-		label.text = "%s -- 適合率%d%%%s" % [strain.label, roundi(compat * 100.0), suffix]
-		row.add_child(label)
+
+		var minus_btn := Button.new()
+		minus_btn.text = "－"
+		minus_btn.custom_minimum_size = Vector2(40, 40)
+		row.add_child(minus_btn)
+
+		var value_label := Label.new()
+		value_label.text = "0"
+		value_label.custom_minimum_size = Vector2(28, 0)
+		value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		row.add_child(value_label)
+
+		var plus_btn := Button.new()
+		plus_btn.text = "＋"
+		plus_btn.custom_minimum_size = Vector2(40, 40)
+		row.add_child(plus_btn)
+
+		var name_label := Label.new()
+		name_label.text = "%s -- 適合率%d%%%s" % [strain.label, roundi(compat * 100.0), suffix]
+		## Labelは既定でマウス入力を素通しする（MOUSE_FILTER_IGNORE）ため、gui_inputで
+		## クリックを拾うにはSTOPへ変更する必要がある。テキスト色もリンクと同じ配色にして
+		## クリックできることを示す。
+		name_label.mouse_filter = Control.MOUSE_FILTER_STOP
+		name_label.add_theme_color_override("font_color", UiStyle.LINK_COLOR)
+		row.add_child(name_label)
+
 		content.add_child(row)
-		spinboxes[strain.key] = spin
+		quantities[strain.key] = 0
+
+		var key: String = strain.key
+		minus_btn.pressed.connect(func(): _adjust_species_quantity(key, -1, quantities, value_label, confirm_button))
+		plus_btn.pressed.connect(func(): _adjust_species_quantity(key, 1, quantities, value_label, confirm_button))
+		name_label.gui_input.connect(func(event: InputEvent):
+			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+				_adjust_species_quantity(key, 1, quantities, value_label, confirm_button)
+		)
+
+		if is_hinted:
+			var tween := create_tween().set_loops()
+			tween.tween_property(name_label, "modulate", Color(0.890, 0.635, 0.302, 1), 0.6)
+			tween.tween_property(name_label, "modulate", Color(1, 1, 1, 1), 0.6)
 
 	content.add_child(HSeparator.new())
-	confirm_button.pressed.connect(func(): _confirm_species_picked(spinboxes))
+	confirm_button.pressed.connect(func(): _confirm_species_picked(quantities))
 	content.add_child(confirm_button)
-	_update_dispatch_confirm(confirm_button, spinboxes)
+	_update_dispatch_confirm(confirm_button, quantities)
 	visible = true
+
+func _adjust_species_quantity(
+	key: String, delta: int, quantities: Dictionary, value_label: Label, confirm_button: Button
+) -> void:
+	var new_value: int = clamp(int(quantities.get(key, 0)) + delta, 0, MAX_DISPATCH_QTY)
+	quantities[key] = new_value
+	value_label.text = str(new_value)
+	_update_dispatch_confirm(confirm_button, quantities)
 
 ## 以前はコストを表示するだけで残高チェックをしておらず、資金不足で
 ## Missions.start_dispatch()が無言で失敗する（ボタンは押せるがカウントダウンも始まらず
 ## 資源も減らない）実際の不具合があった。ここでEconomy.can_afford()を通し、不足時は
 ## ボタン自体を無効化した上で何が足りないかを文言に出す。
-func _update_dispatch_confirm(button: Button, spinboxes: Dictionary) -> void:
+func _update_dispatch_confirm(button: Button, quantities: Dictionary) -> void:
 	var count: int = 0
-	for key in spinboxes:
-		count += int(spinboxes[key].value)
+	for key in quantities:
+		count += int(quantities[key])
 	if count == 0:
 		button.text = "株数を選択してください"
 		button.disabled = true
@@ -721,13 +813,13 @@ func _update_dispatch_confirm(button: Button, spinboxes: Dictionary) -> void:
 		button.disabled = false
 	button.text = text
 
-func _confirm_species_picked(spinboxes: Dictionary) -> void:
+func _confirm_species_picked(quantities: Dictionary) -> void:
 	var keys: Array = []
 	var labels: Array = []
 	for strain in Strains.BASE_STRAINS:
-		if not spinboxes.has(strain.key):
+		if not quantities.has(strain.key):
 			continue
-		var qty: int = int(spinboxes[strain.key].value)
+		var qty: int = int(quantities[strain.key])
 		for _n in range(qty):
 			keys.append(strain.key)
 			labels.append(strain.label)
@@ -736,22 +828,21 @@ func _confirm_species_picked(spinboxes: Dictionary) -> void:
 	species_picked.emit(keys, labels)
 	visible = false
 
-## 資源調査採掘船（Mining/mining.gd）の資源選択。species_pickerと違い数量の概念が無く
-## （選んだ資源のうちどれか1つを見つけた時点で終了するだけ）、CheckBoxのon/offだけで
-## 済む。コストはSURVEY_COSTの固定額（何種類選んでも船1隻ぶんの費用は変わらない）。
+## 資源調査採掘船（Mining/mining.gd）の資源選択。通常の調査船と同じく群
+## （Bodies.is_swarm()）自身に対して送り、群から資源に富む新しい個別小天体を発見する。
+## species_pickerと違い数量の概念が無く（選んだ資源のうちどれか1つを見つけた時点で
+## 終了するだけ）、CheckBoxのon/offだけで済む。コストはSURVEY_COSTの固定額
+## （何種類選んでも船1隻ぶんの費用は変わらない）。
 func show_resource_picker(body: Dictionary) -> void:
-	header_title.text = "%s で採掘する資源を選択" % body.name
+	header_title.text = "%s で採掘船が探す資源を選択" % body.name
 	_clear_content()
-	_add_label("選んだ資源のうち、最初に見つかったものが採掘対象になります。", true)
+	_add_label("選んだ資源のうち、最初に見つかったものに富む新しい天体を1つ発見します。", true)
 
 	var checkboxes: Dictionary = {}  # resource_key -> CheckBox
 	var confirm_button := Button.new()
 	for key in Mining.RESOURCE_KEYS:
 		var check := CheckBox.new()
 		check.text = Mining.RESOURCE_LABELS[key]
-		check.disabled = Mining.is_active(body.id, key)
-		if check.disabled:
-			check.text += "（採掘中）"
 		check.toggled.connect(func(_v): _update_resource_confirm(confirm_button, checkboxes))
 		content.add_child(check)
 		checkboxes[key] = check

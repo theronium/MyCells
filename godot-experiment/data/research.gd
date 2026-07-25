@@ -12,6 +12,10 @@ extends Node
 
 signal tech_developed(tech_id: String, new_level: int)
 signal development_started(tech_id: String, days: int)
+## overlay_panel.gd「技術ツリーの残り日数がリアルタイムに減っていかない」という指摘への
+## 対応。tech_developedは実際にレベルが上がった瞬間にしか飛ばないため、開発中の
+## 「残りN日」表示を毎日更新するにはこちらが要る（tick_day()の最後で無条件に発火）。
+signal day_ticked()
 
 ## design/research.md「ブランチ構成」のブランチID→表示名・色。技術ツリー画面の
 ## GraphFrame（カテゴリ枠）の色分けに使う。残りのブランチ（テラフォーミング・通信
@@ -49,6 +53,20 @@ const TECH := {
 	"gravity_adaptation": {
 		"id": "gravity_adaptation", "name": "重力順応技術", "branch": "migration",
 		"desc": "人工重力アシスト構造・強化外骨格等で重力の影響を構造的に相殺する（移民ブランチ）。惑星の質量そのものを変えるわけではないが、environment.md「テラスフィア」の重力軸判定を有効化する前提技術になる。宇宙特有技術ブランチと同様、天体側の状態がゲートになるためrequiresは空。",
+		"requires": [],
+		"levels": [
+			{"cost": 6000.0, "dev_days": 45},
+		],
+	},
+	## 高温（design/habitation.md「建設自体を阻む環境条件」）による建設ブロックを常時
+	## 無視できるようにする技術。重力順応技術と同じ立て付け（惑星側の実際の値を書き換え
+	## ず、判定だけを迂回する）だが、性質は非対称──酸性度は「建設資材自体が腐食する」
+	## 静的な耐久性の問題でテラフォーミングでしか解消できないのに対し、高温は「排熱先が
+	## 無い」動的な熱収支の問題で、放射冷却（ラジエーター）という工学的解決策が現実的に
+	## 成立するため、こちらは技術で迂回できる、という設計上の区別。
+	"radiative_cooling": {
+		"id": "radiative_cooling", "name": "放射冷却技術", "branch": "migration",
+		"desc": "熱をラジエーターで惑星外まで逃がし、極端な高温環境でもドーム内部の温度上昇を抑える（移民ブランチ）。惑星の実際の温度は変えないが、Habitation.construction_blocked_by_heat()の高温判定を常時無視できるようになる（重力順応技術が重力軸を無視できるようにするのと同じ扱い）。",
 		"requires": [],
 		"levels": [
 			{"cost": 6000.0, "dev_days": 45},
@@ -153,6 +171,7 @@ func tick_day() -> void:
 		in_progress.erase(tech_id)
 		levels[tech_id] = target_level
 		tech_developed.emit(tech_id, target_level)
+	day_ticked.emit()
 
 ## 現在のレベルのlevels[]エントリが`key`を持つ技術を全て掛け合わせる（同種の効果を持つ
 ## 技術が将来増えても、個別に条件分岐を足さず対応できるようにする共通ヘルパー）。

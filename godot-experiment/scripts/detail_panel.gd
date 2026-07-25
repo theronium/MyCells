@@ -103,6 +103,7 @@ func show_body(body: Dictionary) -> void:
 	_update_swarm_back_link(body)
 	_render_list(_discovered_items_for(body), "発見済み天体（%d件）")
 	_update_moon_view_button(body)
+	_update_event_glow(body)
 
 ## 群自身を見ていても、群の発見済み天体（一覧の1件）を見ていても、常に同じ一覧を
 ## 表示する。一覧の「見る」から個別天体に切り替えても一覧自体を手放さないための鍵。
@@ -178,6 +179,47 @@ func _cost_text(eu: float, metal: float = 0.0, rare: float = 0.0) -> String:
 	if rare > 0.0:
 		text += "・💎%d" % int(rare)
 	return text
+
+## 「イベントで触るメニュー（操作ボタン）・選ぶ菌を光らせておきたい」という要望への
+## 対応。main.gd _on_event_queue_changed()と同じ金色⇄白のTween方式。
+var _action_glow_tween: Tween = null
+var _migrate_glow_tween: Tween = null
+var _mining_glow_tween: Tween = null
+
+func _apply_glow(node: Control, active: bool, current_tween: Tween) -> Tween:
+	if active:
+		if current_tween != null and current_tween.is_valid():
+			return current_tween
+		var tween := create_tween().set_loops()
+		tween.tween_property(node, "modulate", Color(0.890, 0.635, 0.302, 1), 0.6)
+		tween.tween_property(node, "modulate", Color(1, 1, 1, 1), 0.6)
+		return tween
+	if current_tween != null:
+		current_tween.kill()
+	node.modulate = Color(1, 1, 1, 1)
+	return null
+
+## この天体を対象にした「進行中」イベント（Events.reachable_hint_actions()、
+## _active_idかどうかは問わない）がevents.gd側でhint_actionを明示している場合だけ、
+## 対応する操作ボタンを光らせる。get_active_event()（単一の「現在の目標」）だけを
+## 見ると、tutorial_03（菌を送る）とtutorial_04（採掘）のように同じrequiresを共有する
+## 並行分岐のうち、_active_idに選ばれなかった側（背景に回したmine等）のヒントを
+## 見逃してしまう。body.idが対象と一致するだけで判定すると、同じ天体でも本当に必要な
+## 操作が別（研究・エリア建設等）の場合に誤って光ってしまうため、hint_actionという形で
+## events.gd側に意図を持たせている（events.gdファイル冒頭のCHAIN・PITFALLS.md参照）。
+func _update_event_glow(body: Dictionary) -> void:
+	var hint_actions: Array = Events.reachable_hint_actions(body.id)
+
+	var action_active: bool = ("dispatch" in hint_actions or "survey" in hint_actions) and action_button.visible
+	_action_glow_tween = _apply_glow(action_button, action_active, _action_glow_tween)
+
+	if _migrate_button != null:
+		var migrate_active: bool = "migrate" in hint_actions and _migrate_button.visible
+		_migrate_glow_tween = _apply_glow(_migrate_button, migrate_active, _migrate_glow_tween)
+
+	if _mining_button != null:
+		var mining_active: bool = "mine" in hint_actions and _mining_button.visible
+		_mining_glow_tween = _apply_glow(_mining_button, mining_active, _mining_glow_tween)
 
 func _update_action_button(body: Dictionary) -> void:
 	var mission = _active_mission_for(body.id)
@@ -330,18 +372,19 @@ func _update_env_section(body: Dictionary) -> void:
 		env_section.add_child(colony_header)
 		env_section.add_child(_build_colony_table(species_status))
 
-## 資源調査採掘船（TODO.md「早期経済バランスの改善案」・Mining/mining.gd）。発見済みの
-## 個別小天体（トロヤ群・小惑星帯の"discovered"要素）にのみ表示する──群自身や居住可能
-## 惑星には出さない（host_idが群を指す天体、_discovered_items_for()と同じ判定）。
-## habitation_section等と同じく、ボタンは初回だけ生成し以降は中身の更新のみに留める
+## 資源調査採掘船（TODO.md「早期経済バランスの改善案」・Mining/mining.gd）。群
+## （トロヤ群・小惑星帯本体、Bodies.is_swarm()）にのみ表示する──通常の調査船と同じく
+## 「群から新しい個別小天体を発見する」操作なので、既に発見済みの個別天体ではなく
+## 群自身の詳細に置く（個別天体側は_update_discovered_row()の一覧表示に稼働状況の
+## 補足だけ添える）。ボタンは初回だけ生成し以降は中身の更新のみに留める
 ## （定期refresh()によるクリック取りこぼしを防ぐ、_update_moon_view_button()のコメント参照）。
+## 状況一覧（_mining_status_list）はボタンを持たないラベルのみのため、都度作り直して良い。
 var _mining_header: Label = null
-var _mining_status_labels: Dictionary = {}  # resource_key -> Label
+var _mining_status_list: VBoxContainer = null
 var _mining_button: LinkButton = null
 
 func _update_mining_section(body: Dictionary) -> void:
-	var host_id: String = body.get("host_id", "")
-	var eligible: bool = host_id != "" and Bodies.is_swarm(host_id)
+	var eligible: bool = Bodies.is_swarm(body.id)
 	mining_section.visible = eligible
 	if not eligible:
 		return
@@ -351,32 +394,38 @@ func _update_mining_section(body: Dictionary) -> void:
 		_mining_header.text = "資源採掘"
 		_mining_header.add_theme_font_size_override("font_size", 13)
 		mining_section.add_child(_mining_header)
-		for key in Mining.RESOURCE_KEYS:
-			var label := Label.new()
-			mining_section.add_child(label)
-			_mining_status_labels[key] = label
+		_mining_status_list = VBoxContainer.new()
+		mining_section.add_child(_mining_status_list)
 		_mining_button = UiStyle.make_link("")
 		mining_section.add_child(_mining_button)
 
-	var status: Dictionary = Mining.status_for(body.id)
-	for key in Mining.RESOURCE_KEYS:
-		var label: Label = _mining_status_labels[key]
-		if status.has(key):
-			var op: Dictionary = status[key]
-			label.visible = true
-			label.text = "%s採掘中：残り%d/%d（月%d）" % [
-				Mining.RESOURCE_LABELS[key], roundi(float(op.remaining)), roundi(float(op.total)),
-				roundi(float(op.monthly_rate)),
+	for child in _mining_status_list.get_children():
+		_mining_status_list.remove_child(child)
+		child.queue_free()
+	var any_active := false
+	for d in body.get("discovered", []):
+		var status: Dictionary = Mining.status_for(d.id)
+		for resource_key in status:
+			any_active = true
+			var op: Dictionary = status[resource_key]
+			var label := Label.new()
+			label.autowrap_mode = TextServer.AUTOWRAP_WORD
+			label.text = "%s：%s 採掘中 残り%d/%d（月%d）" % [
+				d.name, Mining.RESOURCE_LABELS[resource_key],
+				roundi(float(op.remaining)), roundi(float(op.total)), roundi(float(op.monthly_rate)),
 			]
-		else:
-			label.visible = false
+			_mining_status_list.add_child(label)
+	if not any_active:
+		var label := Label.new()
+		label.text = "稼働中の採掘はありません。"
+		_mining_status_list.add_child(label)
 
 	var mining_mission = Missions.find_active_by_kind(body.id, "mine")
 	if mining_mission != null:
 		_mining_button.text = "採掘船移動中（残り%d日）" % mining_mission.days_left
 		_mining_button.disabled = true
 	else:
-		_mining_button.text = "資源調査採掘船を送る（%s）" % _cost_text(
+		_mining_button.text = "資源調査採掘船を送る・新規探索（%s）" % _cost_text(
 			Missions.SURVEY_COST, Missions.SURVEY_METAL_COST, Missions.SURVEY_RARE_COST
 		)
 		_mining_button.disabled = not Economy.can_afford(
@@ -797,6 +846,10 @@ func _update_area_section(body: Dictionary) -> void:
 				Habitation.cosmo_shell_metal_cost(body_id),
 				Habitation.cosmo_shell_rare_cost(body_id)
 			)
+			if Habitation.construction_blocked_by_acid(body_id):
+				_area_cosmo_shell_button.text += "（酸性度が高すぎます。テラフォーミングで下げてください）"
+			if Habitation.construction_blocked_by_heat(body_id):
+				_area_cosmo_shell_button.text += "（高温すぎます。テラフォーミングで冷ますか、放射冷却技術を研究してください）"
 			_area_cosmo_shell_button.disabled = not Habitation.can_build_cosmo_shell(body_id)
 			_area_cosmo_shell_button.pressed.connect(func():
 				Habitation.build_cosmo_shell(body_id)
@@ -972,6 +1025,10 @@ func _geodesic_disabled_reason(body_id: String) -> String:
 		return "（要：菌類コロニーの定着）"
 	if Research.level_of("geodesic_dome") <= 0:
 		return "（要：技術ツリーで「ジオデシックドーム」を研究）"
+	if Habitation.construction_blocked_by_acid(body_id):
+		return "（酸性度が高すぎて建設できません。テラフォーミングで酸性度を下げてください）"
+	if Habitation.construction_blocked_by_heat(body_id):
+		return "（高温すぎて建設できません。テラフォーミングで冷ますか、放射冷却技術を研究してください）"
 	if not Economy.can_afford(Habitation.GEODESIC_COST, Habitation.GEODESIC_METAL_COST, Habitation.GEODESIC_RARE_COST):
 		return "（EU・金属・レアのいずれかが不足）"
 	return ""
@@ -1087,7 +1144,16 @@ func _update_discovered_row(item: Dictionary) -> void:
 	## planet_dot.gdの「調査済・未定着」バッジと同じ絵文字）。トロヤ群の調査ボタンを
 	## 未定着天体がある間は無効化する仕様（_update_action_button()参照）と合わせて、
 	## 「送り忘れている天体がある」ことに気付きやすくする狙い。
-	entry.label.text = "%s %s" % [Bodies.SURVEYED_EMOJI, name_text] if kind == "dispatch" else name_text
+	## 資源採掘中の天体には⛏️で残り埋蔵量を添える（採掘の送り先は群自身になったため、
+	## 一覧側は状況表示のみに留める。実際に送るボタンは群のMiningSection側にある）。
+	var mining_status: Dictionary = Mining.status_for(item.id)
+	var mining_suffix := ""
+	for resource_key in mining_status:
+		var op: Dictionary = mining_status[resource_key]
+		mining_suffix += " ⛏️%s残%d/%d" % [
+			Mining.RESOURCE_LABELS[resource_key], roundi(float(op.remaining)), roundi(float(op.total)),
+		]
+	entry.label.text = "%s %s%s" % [Bodies.SURVEYED_EMOJI, name_text, mining_suffix] if kind == "dispatch" else "%s%s" % [name_text, mining_suffix]
 
 	if entry.kind != kind:
 		if entry.trailing != null:

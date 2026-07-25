@@ -55,6 +55,11 @@ static var CHAIN := [
 		"title": "チュートリアル：地球圏を強化する",
 		"body": "まずは地球圏（起点）の菌糸網を強化しましょう。代謝株はエネルギーだけでなく金属・レアメタルの産出も得意です。地球圏（起点）を選び、「増援を送る」で代謝株を送ってみましょう。",
 		"requires": "", "target_id": "chronos",
+		## detail_panel.gd（action_buttonの発光）・overlay_panel.gd（菌選択画面での
+		## 該当株の強調）が参照する。「イベントで触るメニュー・選ぶ菌を光らせておきたい」
+		## という要望への対応（PITFALLS.md参照）。hint_speciesが無いイベント（任意の株で
+		## 良いtutorial_03等）は強調無しの従来表示のまま。
+		"hint_action": "dispatch", "hint_species": ["metabolism"],
 		## chronos限定にすると、プレイヤーが先の派遣を見越して代謝株を金星・火星へ直接送った
 		## 場合にこのイベントだけ永久に未達成のまま残り、check_progress()が_active_idしか
 		## 見ない実装と組み合わさって以降のチェーン全体が進まなくなる不具合があった。
@@ -73,6 +78,7 @@ static var CHAIN := [
 		"title": "チュートリアル：最初の調査",
 		"body": "次に地球圏トロヤ群を調べてみましょう。トロヤ群の点を選択し、詳細パネルから「調査船を送る・新規発見」を実行してください。",
 		"requires": "tutorial_01_dispatch_metabolism", "target_id": "earth_trojans",
+		"hint_action": "survey",
 		"check": func() -> bool:
 			return Bodies.find_body("earth_trojans").get("discovered", []).size() > 0,
 	},
@@ -81,6 +87,7 @@ static var CHAIN := [
 		"title": "チュートリアル：菌を送る",
 		"body": "調査で見つかった天体に菌を送ってみましょう。発見済み天体を1つ選び、「菌を送る」を実行してください。",
 		"requires": "tutorial_02_survey_trojans", "target_id": "earth_trojans",
+		"hint_action": "dispatch",
 		"check": func() -> bool:
 			for d in Bodies.find_body("earth_trojans").get("discovered", []):
 				if Colonies.has_colony(d.id):
@@ -99,6 +106,7 @@ static var CHAIN := [
 		"title": "チュートリアル：資源を採掘する",
 		"body": "発見した天体は、菌を送るだけでなく資源調査採掘船で資源を探すこともできます。発見済み天体を1つ選び、「資源調査採掘船を送る」からEU・金属・レアメタルを選んで送ってみましょう。見つかった資源は翌月から追加の収入になります。",
 		"requires": "tutorial_02_survey_trojans", "target_id": "earth_trojans",
+		"hint_action": "mine",
 		"check": func() -> bool:
 			for d in Bodies.find_body("earth_trojans").get("discovered", []):
 				if not Mining.status_for(d.id).is_empty():
@@ -117,6 +125,7 @@ static var CHAIN := [
 		"title": "月開拓：調査",
 		"body": "地球から最も近い月を調べましょう。地球圏（起点）を選び、天体名の右にある「衛星ビュー」から月を選び、「調査船を送る」を実行してください。ここまでのチュートリアルでEUを使い切っている頃合いなので、この目標の開始時に調査船ぶんの資金を支給します。",
 		"requires": "tutorial_03_dispatch_trojans", "target_id": "luna",
+		"hint_action": "survey",
 		"check": func() -> bool:
 			return Bodies.find_body("luna").get("explored", false),
 		## Missions.SURVEY_COST(300EU)/SURVEY_METAL_COST(30金属)に少し余裕を持たせた額。
@@ -130,6 +139,7 @@ static var CHAIN := [
 		"title": "月開拓：菌を送り込む",
 		"body": "月に胞子株・耐久株・代謝株の3株を送ってください（この目標の開始時に3株ぶんの資金を支給します）。真空・低重力への適応が始まり、代謝株の金属・レアメタル産出が本格化します。適合率が低いうちは個体数が減っていくので、菌選択画面で株数を2〜3に増やして送ると、適応が発現するまでの猶予を稼げます（増やした分のコストは自己負担になります）。",
 		"requires": "moon_04_survey", "target_id": "luna",
+		"hint_action": "dispatch", "hint_species": ["spore", "armor", "metabolism"],
 		"check": func() -> bool:
 			var keys: Array = []
 			for entry in Colonies.get_colony("luna").get("species", []):
@@ -144,7 +154,12 @@ static var CHAIN := [
 	{
 		"id": "moon_06_stockpile",
 		"title": "月開拓：資源を溜める",
-		"body": "月のコロニーが金属・レアメタルを産出し始めます。ドーム＋居住区の建設費が貯まるまで、時間経過（速度倍率を上げると早く進みます）で待ちましょう。",
+		## 「建設費が貯まるまで」だけだとEU（電力通貨）の話だと誤解しやすく、実際は
+		## 金属・レアメタルの蓄積が条件（EUがどれだけ貯まっても無関係）なため、実プレイで
+		## 「EUが4万を超えても終わらない、バグかどうか分からない」という指摘があった。
+		## 具体的な目標値（ドーム100/30＋居住区90/15＝金属190・レア45、
+		## Habitation.GEODESIC_METAL_COST等参照）を本文にそのまま書く。
+		"body": "月のコロニーが金属・レアメタルを産出し始めます。ドーム（金属100・レア30）＋居住区（金属90・レア15）ぶん、合計で金属190・レアメタル45が貯まるまで、時間経過（速度倍率を上げると早く進みます）で待ちましょう。EU（電力通貨）がいくら貯まっても、金属・レアメタルが足りなければ次には進めません（メニューの「収支」で現在の蓄積量を確認できます）。EUに余裕があれば未定着の菌を送ると、産出量を増加できます（詳しくはHELPを参照）。",
 		"requires": "moon_05_dispatch", "target_id": "luna",
 		"check": func() -> bool:
 			return Economy.total_metal >= Habitation.GEODESIC_METAL_COST + Habitation.FACILITIES["habitat"].metal_cost \
@@ -155,6 +170,15 @@ static var CHAIN := [
 		"title": "月移民：技術開発",
 		"body": "人類移民には3つの技術が必要です。技術ツリーを開き、重力順応技術・ジオデシックドーム・移民船建造を開発してください（ジオデシックドームは重力順応技術を先に開発しないと選べません）。ここで開発した技術は月に限らず、今後どの天体でも使い回せます。",
 		"requires": "moon_06_stockpile", "target_id": "luna",
+		## overlay_panel.gd「技術ツリーで対象ツリーを光らせる」用。research.gd TECH側の
+		## requires配列と同じ{tech_id, min_level}形式にしてある。まだmin_level未満の
+		## ノードだけを光らせる（既に満たした技術は光らせない、_refresh_tech_graph_status()
+		## 参照）。
+		"hint_tech": [
+			{"tech_id": "gravity_adaptation", "min_level": 1},
+			{"tech_id": "geodesic_dome", "min_level": 1},
+			{"tech_id": "migrant_ship", "min_level": 1},
+		],
 		"check": func() -> bool:
 			return Research.level_of("gravity_adaptation") > 0 \
 				and Research.level_of("geodesic_dome") > 0 \
@@ -184,6 +208,7 @@ static var CHAIN := [
 		"title": "月移民：移民船を送る",
 		"body": "居住区の準備が整いました。管理区域欄の「移民船を送る」を実行してください。到着すると月に人類の人口が発生します──地球から最も近く、重力の負荷も入門向けに調整された、人類にとって最初の移民先です。\n\nなお、月間収支が+400EU未満の間は移民船を送れません（移民先の維持費ものしかかるため、赤字ギリギリの状態で移民すると資金不足に陥りやすいための安全策です）。収支に余裕が無い場合は、時間経過で資源を貯めてから実行してください。",
 		"requires": "moon_08_build_dome_and_habitat", "target_id": "luna",
+		"hint_action": "migrate",
 		"check": func() -> bool:
 			return Habitation.get_zone("luna").population > 0.0,
 		## Missions.MIGRATE_COST(4000EU)/MIGRATE_METAL_COST(300)/MIGRATE_RARE_COST(100)の
@@ -239,6 +264,7 @@ static var CHAIN := [
 		## snow_02_fungal_reinforce参照）。
 		"body": "火星への定着に備え、技術ツリーで「菌強化」をLv1まで開発してください。全株の耐性値が底上げされ、火星到達直後の適合率が20%を割り込んで個体数が減り始めるリスクを抑えられます。",
 		"requires": "moon_09_send_migrants", "target_id": "",
+		"hint_tech": [{"tech_id": "fungal_reinforce", "min_level": 1}],
 		"check": func() -> bool:
 			return Research.level_of("fungal_reinforce") >= 1,
 	},
@@ -247,6 +273,7 @@ static var CHAIN := [
 		"title": "火星テラフォーミング：調査",
 		"body": "月への定着が済んだら、次はいよいよ本格的なテラフォーミング候補、火星です。金星より軸影響値が全体的に低く、扱いやすい入門向けの天体です。火星を選び、「調査船を送る」を実行してください。",
 		"requires": "mars_00_fungal_prep", "target_id": "mars",
+		"hint_action": "survey",
 		"check": func() -> bool:
 			return Bodies.find_body("mars").get("explored", false),
 	},
@@ -255,6 +282,7 @@ static var CHAIN := [
 		"title": "火星テラフォーミング：菌を送り込む",
 		"body": "火星に光合成株・胞子株・耐久株・代謝株の4株を送ってください（複合適応が無いと個体数が増えても頭打ちになります）。特に光合成株・代謝株は適合率が低く出やすいので、菌選択画面で株数を2〜3に増やして送り、適応が発現するまで個体数が持ちこたえられるようにしましょう。",
 		"requires": "mars_04_survey", "target_id": "mars",
+		"hint_action": "dispatch", "hint_species": ["photo", "spore", "armor", "metabolism"],
 		"check": func() -> bool:
 			var keys: Array = []
 			for entry in Colonies.get_colony("mars").get("species", []):
@@ -271,6 +299,7 @@ static var CHAIN := [
 		## （火星は以後CHAIN後方のmars_06として、プレイヤー操作を挟まず背景で自動完了する）。
 		"body": "火星の次は金星（高温・高圧・強酸性）です。耐久株は定着済み。金星を選び「増援を送る」で光合成株・代謝株・胞子株の3つを送ってください。\n\n耐久株が生きた状態でこの3株が揃うと、金星の全株が毎月「適応」の抽選を受けて耐性値を獲得していきます。適合率が急に跳ね上がるのはこの抽選に当たった時です。\n\n適合率は最初かなり低く出ます。菌選択画面で株数を多め（3〜5）に増やして送ると、発現まで持ちこたえやすくなります。耐久株が全滅していた場合は組み合わせが揃わないため、先に送り直してください。\n\n火星のテラフォーミングは並行して進むので、待たずに着手できます。",
 		"requires": "mars_05_dispatch", "target_id": "venus",
+		"hint_action": "dispatch", "hint_species": ["photo", "metabolism", "spore"],
 		"check": func() -> bool:
 			var keys: Array = []
 			for entry in Colonies.get_colony("venus").get("species", []):
@@ -323,6 +352,7 @@ static var CHAIN := [
 		## かえって誤解を招くと判断した。
 		"body": "技術ツリーで「菌強化」をLv3まで開発してください。Lv3になるとスノーライン（火星と小惑星帯の間）以遠の天体でも追加の耐性ボーナスが働くようになり、実用的な生息が可能になります。",
 		"requires": "snow_01_mars_shipyard", "target_id": "",
+		"hint_tech": [{"tech_id": "fungal_reinforce", "min_level": 3}],
 		"check": func() -> bool:
 			return Research.level_of("fungal_reinforce") >= 3,
 	},
@@ -468,6 +498,58 @@ func get_active_event() -> Dictionary:
 	if _active_id == "":
 		return {}
 	return _find(_active_id)
+
+## detail_panel.gd「イベントで触るメニューを光らせる」用：この天体を対象にした
+## 「進行中」（_completed済みでなく、requiresを満たしている）イベントすべてから
+## hint_actionを集める（重複除去）。get_active_event()だけを見ると、tutorial_03/
+## tutorial_04のように同じrequiresを共有する並行分岐のうち_active_idに選ばれなかった
+## 側（背景に回したmine等）のヒントを見逃してしまう（chain_status()の"進行中"判定と
+## 同じ理由、ファイル冒頭コメント参照）。
+func reachable_hint_actions(target_id: String) -> Array:
+	var result: Array = []
+	for event in CHAIN:
+		if _completed.has(event.id):
+			continue
+		if event.requires != "" and not _completed.has(event.requires):
+			continue
+		if event.get("target_id", "") != target_id:
+			continue
+		var hint: String = event.get("hint_action", "")
+		if hint != "" and not result.has(hint):
+			result.append(hint)
+	return result
+
+## overlay_panel.gd「選ぶ菌も光らせる」用：reachable_hint_actions()と同じ判定で
+## hint_speciesを集める（複数の並行分岐が同じ天体に別々の必要株を持つ場合も
+## まとめて返す）。
+func reachable_hint_species(target_id: String) -> Array:
+	var result: Array = []
+	for event in CHAIN:
+		if _completed.has(event.id):
+			continue
+		if event.requires != "" and not _completed.has(event.requires):
+			continue
+		if event.get("target_id", "") != target_id:
+			continue
+		for key in event.get("hint_species", []):
+			if not result.has(key):
+				result.append(key)
+	return result
+
+## overlay_panel.gd「技術ツリーで対象ツリーを光らせる」用：研究は特定の天体に
+## 紐付かない行動のため（moon_07_migration_tech等はtarget_idを月に流用しているが、
+## snow_02等はtarget_id=""）、reachable_hint_actions()と違いtarget_id一致は見ず、
+## 「進行中」の全イベントからhint_techをそのまま集める（{tech_id, min_level}の配列）。
+func reachable_hint_tech() -> Array:
+	var result: Array = []
+	for event in CHAIN:
+		if _completed.has(event.id):
+			continue
+		if event.requires != "" and not _completed.has(event.requires):
+			continue
+		for hint in event.get("hint_tech", []):
+			result.append(hint)
+	return result
 
 ## UI表示用：チェーン全体の状態を返す（[{title, state, requires_title}]）。
 ## stateは"完了"/"進行中"/"未開始"。requires_titleは未開始の場合に「何を終えれば

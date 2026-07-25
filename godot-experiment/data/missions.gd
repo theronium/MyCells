@@ -144,29 +144,33 @@ func start_migration(body: Dictionary) -> bool:
 	missions_changed.emit()
 	return true
 
-## 資源調査採掘船（TODO.md「早期経済バランスの改善案」）。選んだ資源のうちどれか1つを
-## 探し当てた時点で完了する──各資源ごとにMining.roll_days()で個別に日数を乱数決定し、
-## 最短のものが勝つ（「複数選んだ場合、どちらかを探し当てた時点で終了」）。負けた側の
-## 資源はattemptsを進めない（roll_days()はまだ何も記録しない純粋な乱数関数で、実際に
-## 勝った1件だけをMining.start_extraction()が後で記録する、main.gd _on_mission_completed()
-## 参照）。移動日数＋探索日数を合算した1本のタイマーで扱う（調査船と同じくミッション中の
-## 途中経過は表示しない簡略化）。
-func start_mining(body: Dictionary, resource_keys: Array) -> bool:
+## 資源調査採掘船（TODO.md「早期経済バランスの改善案」）。通常の調査船が群
+## （Bodies.is_swarm()）から新しい個別小天体を発見するのと同じ形で、こちらは群から
+## 資源に富む新しい個別小天体を発見する──既に発見済みの1天体を掘り下げる話ではない。
+## 選んだ資源のうちどれか1つを探し当てた時点で完了する──各資源ごとにMining.roll_days()
+## で個別に日数を乱数決定し、最短のものが勝つ（「複数選んだ場合、どちらかを探し当てた
+## 時点で終了」）。負けた側の資源はsearch_attemptsを進めない（roll_days()はまだ何も
+## 記録しない純粋な乱数関数で、実際に勝った1件だけをMining.discover_and_start()が
+## 後で記録する、main.gd _on_mission_completed()参照）。移動日数＋探索日数を合算した
+## 1本のタイマーで扱う（調査船と同じくミッション中の途中経過は表示しない簡略化）。
+func start_mining(swarm_body: Dictionary, resource_keys: Array) -> bool:
 	if resource_keys.is_empty():
+		return false
+	if not Bodies.is_swarm(swarm_body.id):
 		return false
 	if not Economy.spend_all(SURVEY_COST, SURVEY_METAL_COST, SURVEY_RARE_COST):
 		return false
 	var best_key: String = resource_keys[0]
-	var best_days: int = Mining.roll_days(body.id, best_key)
+	var best_days: int = Mining.roll_days(swarm_body.id, best_key)
 	for key in resource_keys.slice(1):
-		var days: int = Mining.roll_days(body.id, key)
+		var days: int = Mining.roll_days(swarm_body.id, key)
 		if days < best_days:
 			best_days = days
 			best_key = key
-	var origin_id := calc_travel_origin(body)
-	var total_days := _travel_days_from(origin_id, body) + best_days
+	var origin_id := calc_travel_origin(swarm_body)
+	var total_days := _travel_days_from(origin_id, swarm_body) + best_days
 	active.append({
-		"uid": _next_uid, "target_id": body.id, "target_name": body.name, "kind": "mine",
+		"uid": _next_uid, "target_id": swarm_body.id, "target_name": swarm_body.name, "kind": "mine",
 		"origin_id": origin_id, "resource_key": best_key,
 		"species_keys": [], "species_labels": [], "days_left": total_days, "total_days": total_days,
 	})

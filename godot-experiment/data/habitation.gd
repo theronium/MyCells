@@ -324,12 +324,49 @@ func has_managed_zone(body_id: String) -> bool:
 ## Colonies.has_colony()＝菌の定着済みも前提にする。以前は調査済みでさえあれば
 ## 定着ゼロの天体にもいきなり人間のドームを建てられ、habitation.md冒頭の
 ## 「菌類の拡大が人間文明の拡大を伴走させる」という設計意図と矛盾していた。
+## ドーム・コスモシェルは「テラスフィア環境を提供する建造物」（天体の環境データは
+## 書き換えない）だが、建設という作業自体は現地の環境に左右される、という考え方
+## （実プレイでの指摘：「金星の酸は何とかしないとそもそも建てる事が困難」）。気圧・重力は
+## 対象外にする──火星・月を含む多くの天体で常に閾値を超えてしまい、建設を事実上
+## ブロックしてしまうため（重力はgeodesic_dome技術が既にgravity_adaptation技術を
+## 前提にしており別途担保済み）。酸性度だけを見る：火星[0,10]・月[0,5]は
+## 閾値(TERASPHERE_AXIS_THRESHOLD=10)以下に収まる一方、金星[80]は極端に強酸性のため、
+## 結果としてテラフォーミングで酸性度を下げるまで金星だけドーム・コスモシェルが
+## 建てられなくなる（ジオデシックドームで移民条件のテラスフィアを即座に満たす、という
+## 抜け道自体は月・火星ではそのまま残す）。温度は下記construction_blocked_by_heat()で
+## 別枠として扱う（酸と違い放射冷却技術で迂回できる、という非対称な設計のため）。
+func construction_blocked_by_acid(body_id: String) -> bool:
+	var axes: Dictionary = Bodies.find_body(body_id).get("axes", {})
+	return float(axes.get("acid", 0.0)) > Bodies.TERASPHERE_AXIS_THRESHOLD
+
+## 高温による建設ブロック（水星「外殻の耐熱温度もですが球殻内温度を逃す先がない」という
+## 指摘への対応）。酸性度と違い、こちらはRadiative Cooling技術（放射冷却技術）で常時
+## 無視できる──排熱は工学的解決（ラジエーター）が現実的に成立する動的な熱収支の問題で、
+## 建設資材自体が腐食する酸性度（静的な耐久性の問題）とは性質が違うため。閾値は
+## EXTREME_HEAT_THRESHOLD＝55（火星の温度上限50・水星の温度下限60の間）で、火星・月を
+## 巻き込まない。thermal_leaning=="hot"の場合だけ対象にする（寒冷側は原理的に対処しやすい
+## ため対象外、design/habitation.md参照）。
+const EXTREME_HEAT_THRESHOLD := 55.0
+
+func construction_blocked_by_heat(body_id: String) -> bool:
+	if Research.level_of("radiative_cooling") > 0:
+		return false
+	var body: Dictionary = Bodies.find_body(body_id)
+	if body.get("thermal_leaning", "") != "hot":
+		return false
+	var axes: Dictionary = body.get("axes", {})
+	return float(axes.get("temp", 0.0)) > EXTREME_HEAT_THRESHOLD
+
 func can_build_geodesic_at(body_id: String, area_index: int) -> bool:
 	if not Bodies.find_body(body_id).get("explored", false):
 		return false
 	if not Colonies.has_colony(body_id):
 		return false
 	if Research.level_of("geodesic_dome") <= 0:
+		return false
+	if construction_blocked_by_acid(body_id):
+		return false
+	if construction_blocked_by_heat(body_id):
 		return false
 	var zone: Dictionary = get_zone(body_id)
 	if area_index < 0 or area_index >= zone.areas.size():
@@ -400,6 +437,10 @@ func can_build_cosmo_shell(body_id: String) -> bool:
 	if not Colonies.has_colony(body_id):
 		return false
 	if Research.level_of("cosmo_shell") <= 0:
+		return false
+	if construction_blocked_by_acid(body_id):
+		return false
+	if construction_blocked_by_heat(body_id):
 		return false
 	var zone: Dictionary = get_zone(body_id)
 	if zone.cosmo_shell:
