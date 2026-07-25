@@ -805,6 +805,7 @@ const AREA_CELL_COLOR := {
 
 var _area_grid: GridContainer = null
 var _area_cosmo_shell_button: LinkButton = null
+var _area_cosmo_shell_reason_label: Label = null
 var _area_cell_buttons: Array = []  # index -> Button
 var _area_cell_badges: Array = []  # index -> Control（_make_icon_badge、facility==""ならhidden）
 
@@ -823,6 +824,14 @@ func _update_area_section(body: Dictionary) -> void:
 		_area_cosmo_shell_button = UiStyle.make_link("")
 		area_section.add_child(_area_cosmo_shell_button)
 
+		## 建設不可の理由（酸性度・高温等）をボタンのtextに連結すると、複数該当した時に
+		## 1行がパネル幅を超えて横にはみ出す不具合があったため、_migrate_blocked_labelと
+		## 同じ立て付けで理由ごとに改行される専用ラベルに分離する。
+		_area_cosmo_shell_reason_label = Label.new()
+		_area_cosmo_shell_reason_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+		_area_cosmo_shell_reason_label.add_theme_color_override("font_color", Color(0.85, 0.65, 0.2))
+		area_section.add_child(_area_cosmo_shell_reason_label)
+
 		_area_grid = GridContainer.new()
 		_area_grid.columns = AREA_GRID_COLUMNS
 		_area_grid.add_theme_constant_override("h_separation", 6)
@@ -833,6 +842,7 @@ func _update_area_section(body: Dictionary) -> void:
 	var zone: Dictionary = Habitation.get_zone(body_id)
 
 	_area_cosmo_shell_button.visible = not zone.cosmo_shell
+	_area_cosmo_shell_reason_label.visible = false
 	if not zone.cosmo_shell:
 		for connection in _area_cosmo_shell_button.pressed.get_connections():
 			_area_cosmo_shell_button.pressed.disconnect(connection.callable)
@@ -846,10 +856,13 @@ func _update_area_section(body: Dictionary) -> void:
 				Habitation.cosmo_shell_metal_cost(body_id),
 				Habitation.cosmo_shell_rare_cost(body_id)
 			)
+			var reasons: Array = []
 			if Habitation.construction_blocked_by_acid(body_id):
-				_area_cosmo_shell_button.text += "（酸性度が高すぎます。テラフォーミングで下げてください）"
+				reasons.append("酸性度が高すぎます。テラフォーミングで下げてください")
 			if Habitation.construction_blocked_by_heat(body_id):
-				_area_cosmo_shell_button.text += "（高温すぎます。テラフォーミングで冷ますか、放射冷却技術を研究してください）"
+				reasons.append("高温すぎます。テラフォーミングで冷ますか、放射冷却技術を研究してください")
+			_area_cosmo_shell_reason_label.visible = not reasons.is_empty()
+			_area_cosmo_shell_reason_label.text = "\n".join(reasons.map(func(r): return "⚠ %s" % r))
 			_area_cosmo_shell_button.disabled = not Habitation.can_build_cosmo_shell(body_id)
 			_area_cosmo_shell_button.pressed.connect(func():
 				Habitation.build_cosmo_shell(body_id)
