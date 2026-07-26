@@ -423,11 +423,13 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 8
 
-[node name="TechGraph" type="GraphEdit" parent="Overlay/Margin/VBox"]
+[node name="TechScroll" type="ScrollContainer" parent="Overlay/Margin/VBox"]
 layout_mode = 2
 size_flags_vertical = 3
 visible = false
-right_disconnects = true
+
+[node name="TechCanvas" type="Control" parent="Overlay/Margin/VBox/TechScroll"]
+layout_mode = 2
 
 [node name="TechDetailPopup" type="PopupPanel" parent="Overlay"]
 size = Vector2i(420, 240)

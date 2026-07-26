@@ -658,15 +658,21 @@ func _find(id: String) -> Dictionary:
 			return event
 	return {}
 
+## 「今の目標」が前回から変わっていない限りevent_startedは発火しない（下記参照）。
+## check_progress()はCHAIN内のどこか別の分岐で進捗があるたびに毎回これを呼び直すため、
+## ガード無しだと無関係な進捗のたびに同じ目標イベントの通知ウィンドウが何度も
+## 出てしまう不具合があった（実プレイでの指摘：「新しいイベントが発生するたびに、
+## 前の同じ内容が何度も出て来る」）。
 func _try_start_next() -> void:
 	for event in CHAIN:
 		if _completed.has(event.id):
 			continue
 		if event.requires != "" and not _completed.has(event.requires):
 			continue
-		_active_id = event.id
-		_grant_start_reward(event)
-		event_started.emit(event)
+		if event.id != _active_id:
+			_active_id = event.id
+			_grant_start_reward(event)
+			event_started.emit(event)
 		return
 	_active_id = ""
 	if not _finished and _completed.size() > 0:

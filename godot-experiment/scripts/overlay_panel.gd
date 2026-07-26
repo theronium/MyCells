@@ -16,7 +16,8 @@ signal event_reopen_requested(event_id: String)
 @onready var close_button: Button = $Margin/VBox/Header/CloseButton
 @onready var scroll_container: ScrollContainer = $Margin/VBox/ScrollContainer
 @onready var content: VBoxContainer = $Margin/VBox/ScrollContainer/Content
-@onready var tech_graph: GraphEdit = $Margin/VBox/TechGraph
+@onready var tech_scroll: ScrollContainer = $Margin/VBox/TechScroll
+@onready var tech_canvas: Control = $Margin/VBox/TechScroll/TechCanvas
 @onready var tech_detail_popup: PopupPanel = $TechDetailPopup
 @onready var tech_detail_title: Label = $TechDetailPopup/Margin/VBox/Header/Title
 @onready var tech_detail_close: Button = $TechDetailPopup/Margin/VBox/Header/CloseButton
@@ -27,88 +28,42 @@ signal event_reopen_requested(event_id: String)
 @onready var tech_detail_status: Label = $TechDetailPopup/Margin/VBox/ScrollContent/ScrollVBox/Status
 @onready var tech_detail_action_slot: VBoxContainer = $TechDetailPopup/Margin/VBox/ScrollContent/ScrollVBox/ActionSlot
 
-## 技術ツリーの空白部分を左ドラッグした際、GraphEdit標準の矩形選択ではなく
-## パン（表示位置の移動）にするための状態（_on_tech_graph_gui_input参照）。
-var _tech_graph_panning := false
-
 func _ready() -> void:
 	close_button.pressed.connect(func():
 		visible = false
 		tech_detail_popup.hide()
 	)
 	tech_detail_close.pressed.connect(tech_detail_popup.hide)
-	tech_graph.node_selected.connect(_on_tech_node_selected)
-	tech_graph.gui_input.connect(_on_tech_graph_gui_input)
-	tech_graph.show_menu = false  # ズーム・グリッド等のツールバーは初期状態のままでよく、UIを増やさない
+	## 技術ツリーはGraphEdit/GraphNodeではなく素のControl（tech_canvas）に固定レイアウトで
+	## カードを並べ、前提技術との接続線は_draw()で自前描画する（GraphEdit採用時に、ノードの
+	## 縦伸び・矩形選択とパン操作の競合という2つの不具合が出たため撤去した。design/research.md
+	## 参照）。ズーム・矩形選択は元々不要だったが、枠外ドラッグでの表示移動（パン）自体は
+	## 必要な操作だったため、_on_tech_canvas_gui_input()で素のControl相手に自前実装する
+	## （GraphEditと違って競合する内部処理が無いので、今度は確実に効く）。
+	tech_canvas.draw.connect(_draw_tech_connections)
+	tech_canvas.gui_input.connect(_on_tech_canvas_gui_input)
 	## 技術の説明文の長さはノードごとにまちまちなため、ポップアップの高さを固定値にすると
 	## 長い説明で縦にはみ出す（逆に短い説明では無駄に余白が残る）。wrap_controlsで内容量に
 	## 合わせて都度サイズを合わせ直す。
 	tech_detail_popup.wrap_controls = true
 	tech_detail_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tech_detail_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	## GraphEditは既に選択済みのノードを再クリックしてもnode_selectedを再発火しない
-	## （選択状態が変化しないため）。詳細ポップアップを閉じても選択状態はそのまま残るので、
-	## 同じノードをもう一度クリックしても2回目以降は詳細が開けなくなる不具合があった。
-	## ポップアップが閉じたタイミング（閉じるボタン・外側クリックどちらでも発火する
-	## popup_hideを使う）で選択解除し、次のクリックで必ずnode_selectedが飛ぶようにする。
-	tech_detail_popup.popup_hide.connect(_deselect_tech_graph_nodes)
 	## 「技術ツリーの残り日数が閉じ直さないと変わらない」という指摘への対応。
 	## tech_developed（実際にレベルが上がった瞬間）だけでは開発中の「残りN日」表示が
 	## 日々減っていく様子を反映できないため、日次のday_ticked側でも開いている間だけ
-	## 更新する（閉じている間は_tech_graph_has_nodes()すら初回まで存在しないため、
+	## 更新する（閉じている間は_tech_canvas_has_cards()すら初回まで存在しないため、
 	## 無駄な処理を避けられる）。
 	Research.day_ticked.connect(func():
-		if visible and tech_graph.visible and _tech_graph_has_nodes():
+		if visible and tech_scroll.visible and _tech_canvas_has_cards():
 			_refresh_tech_graph_status()
 	)
 	visible = false
 
-func _deselect_tech_graph_nodes() -> void:
-	for child in tech_graph.get_children():
-		if child is GraphNode and child.selected:
-			child.selected = false
-
-## GraphEditは空白部分の左ドラッグ＝矩形選択がデフォルト（パンは中クリックドラッグのみ）。
-## ノードを見るだけのブラウザ用途では矩形選択に意味が無く、パン操作の方が自然なため、
-## 空白部分の左ドラッグを乗っ取ってパンとして扱う。set_input_as_handled()でGraphEdit
-## 本来の矩形選択処理に渡さないようにするのが肝（参照：Godotフォーラム「GraphEditorの
-## 矩形選択を無効化する方法」）。
-##
-## 押下位置にノードがある場合は何もせず素通しする（handled扱いにしない）──ここを
-## 無条件にhandled扱いにすると、GraphEdit本来のノードクリック＝選択処理まで潰してしまい、
-## node_selectedが発火せず詳細ポップアップが開かない・開発ボタンが押せない不具合になる。
-func _on_tech_graph_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		if event.pressed:
-			_tech_graph_panning = _tech_graph_node_at(event.position) == null
-			if _tech_graph_panning:
-				get_viewport().set_input_as_handled()
-		else:
-			if _tech_graph_panning:
-				get_viewport().set_input_as_handled()
-			_tech_graph_panning = false
-	elif event is InputEventMouseMotion and _tech_graph_panning:
-		tech_graph.scroll_offset -= event.relative / tech_graph.zoom
-		get_viewport().set_input_as_handled()
-
-## posにGraphNodeが重なっているか（GraphFrameは背景装飾のみで判定対象に含めない。
-## フレーム内の空白は引き続きパン操作の対象にするため）。
-func _tech_graph_node_at(pos: Vector2) -> GraphElement:
-	for child in tech_graph.get_children():
-		if child is GraphNode:
-			var rect := Rect2(
-				(child.position_offset - tech_graph.scroll_offset) * tech_graph.zoom,
-				child.size * tech_graph.zoom
-			)
-			if rect.has_point(pos):
-				return child
-	return null
-
 ## テキスト一覧表示（技術ツリー以外の全画面）に戻す共通リセット。技術ツリーだけは
-## show_tech_tree()内でtech_graphに切り替え直す。
+## show_tech_tree()内でtech_scrollに切り替え直す。
 func _clear_content() -> void:
 	scroll_container.visible = true
-	tech_graph.visible = false
+	tech_scroll.visible = false
 	tech_detail_popup.hide()
 	for child in content.get_children():
 		content.remove_child(child)
@@ -336,52 +291,56 @@ func _render_save_list(with_load_button: bool) -> void:
 
 		content.add_child(row)
 
-## design/research.md「ブランチ構成」をGraphEdit + GraphFrameで可視化する。ブランチごとに
-## 色分けした枠(GraphFrame)を並べ、各技術をGraphNodeとして配置し、requiresを接続線で結ぶ。
-## 研究蓄積システムは未実装で、まずはEUを直接消費して開発する単純な形のまま（Research.gd参照）。
-## ノードクリック時の詳細・開発ボタンは_show_tech_detail()のポップアップに集約する。
+## design/research.md「ブランチ構成」を素のControl（tech_canvas）に固定レイアウトで
+## 可視化する。ブランチごとに色分けした背景(Panel)を並べ、各技術をカード(PanelContainer)
+## として配置し、requiresを_draw_tech_connections()の自前描画で結ぶ。研究蓄積システムは
+## 未実装で、まずはEUを直接消費して開発する単純な形のまま（Research.gd参照）。カード
+## クリック時の詳細・開発ボタンは_show_tech_detail()のポップアップに集約する。
+##
+## GraphEdit/GraphNodeを使わないのは、実プレイで2つの不具合が出たため：
+## (1) ステータス文言の変化だけでGraphNodeが縦に伸びて下の行のノードに重なる、
+## (2) 空白部分の左ドラッグ＝矩形選択（パンの自作ハイジャックと競合し、GraphEdit内部で
+##     gui_inputシグナル発火より前にbox_selectingが立ってしまうため確実に防げない）。
+## ズーム・ドラッグ移動・矩形選択は元々どれも不要な機能だったので、素のControlに固定
+## 座標でカードを置き、スクロールはScrollContainer標準のものに任せる方が単純かつ頑丈。
 func show_tech_tree() -> void:
 	header_title.text = "技術ツリー"
 	_clear_content()
 	scroll_container.visible = false
-	tech_graph.visible = true
-	## TECH/BRANCHESは実行中に変化しない定数のため、構造（フレーム・ノード配置・接続線）は
-	## 初回だけ組み立てれば十分。パネルを閉じて開き直すたびに_build_tech_graph()で全ノードを
-	## 破棄→再生成すると、GraphEdit内部の何らかのキャッシュが引き継がれてノードの高さが
-	## 異常に伸びる不具合があった（開発ボタンでの毎回の全再構築でも同様に再現したため、
-	## そちらもこの_refresh方式に切り替えている）。レベル・開発状況などの表示内容だけは
-	## 毎回最新化する必要があるため、既存ノードがあれば中身の更新に留める。
-	if _tech_graph_has_nodes():
+	tech_scroll.visible = true
+	## TECH/BRANCHESは実行中に変化しない定数のため、構造（背景・カード配置・接続線）は
+	## 初回だけ組み立てれば十分。レベル・開発状況などの表示内容だけは毎回最新化する
+	## 必要があるため、既存カードがあれば中身の更新に留める。
+	if _tech_canvas_has_cards():
 		_refresh_tech_graph_status()
 	else:
 		_build_tech_graph()
 	visible = true
 
-func _tech_graph_has_nodes() -> bool:
-	for child in tech_graph.get_children():
-		if child is GraphElement:
-			return true
-	return false
+func _tech_canvas_has_cards() -> bool:
+	return tech_canvas.get_child_count() > 0
 
 ## tech_id -> Tween。「技術ツリーイベントで対象ツリーを光らせる」という要望への対応
 ## （detail_panel.gd _update_event_glow()・UiStyle.apply_glow()と同じ方式）。
 var _tech_glow_tweens: Dictionary = {}
 
-## _build_tech_graph()を経ずに、既存ノードのレベル表示・色だけを最新化する（構造＝
-## フレーム・ノード配置・接続線はTECH/BRANCHESが不変な限り変わらないため作り直す必要が
+## _build_tech_graph()を経ずに、既存カードのレベル表示・色だけを最新化する（構造＝
+## 背景・カード配置・接続線はTECH/BRANCHESが不変な限り変わらないため作り直す必要が
 ## 無い。show_tech_tree()のコメント・_build_tech_graph()のコメント参照）。
 func _refresh_tech_graph_status() -> void:
 	var hints: Array = Events.reachable_hint_tech()
-	for child in tech_graph.get_children():
-		if not (child is GraphNode):
+	for child in tech_canvas.get_children():
+		if not (child is PanelContainer):
 			continue
 		var tech_id: String = child.name
 		if not Research.TECH.has(tech_id):
 			continue
 		var lv: int = Research.level_of(tech_id)
 		var max_lv: int = Research.max_level(tech_id)
-		var status_label: Label = child.get_child(0)
+		var status_label: Label = child.get_node("VBox/Status")
 		status_label.text = _tech_status_text(tech_id, lv, max_lv)
+		child.custom_minimum_size = TECH_NODE_SIZE
+		child.size = TECH_NODE_SIZE
 		if max_lv > 0 and lv >= max_lv:
 			child.self_modulate = Color(0.290, 0.671, 0.620, 1.0)
 		elif not Research.is_unlocked(tech_id):
@@ -401,28 +360,35 @@ func _refresh_tech_graph_status() -> void:
 		var glow_active: bool = is_hinted and Research.is_unlocked(tech_id)
 		_tech_glow_tweens[tech_id] = UiStyle.apply_glow(child, glow_active, _tech_glow_tweens.get(tech_id))
 
-## ブランチ(Research.BRANCHES)ごとにGraphFrameを1つ作り、そのブランチに属する技術を
-## 縦に並べる。ブランチ間は横方向にずらして配置する簡易レイアウト（自動整列はしない）。
-## TECH/BRANCHESが不変な間は初回の1回しか呼ばない想定（show_tech_tree()参照）――
-## 破棄・再生成を繰り返すと、GraphEdit内部の何らかのキャッシュが引き継がれて
-## ノードの高さが異常に伸びる不具合があったため。
+## カード1件の固定サイズ。「開発中…残りN日」等ステータス文言の変化だけでカードが
+## 縦に伸びて下の行のカードに重なってしまわないよう、_refresh_tech_graph_status()側でも
+## 毎回このサイズに明示的に戻す（PanelContainerはContainerのため、内容によって最小
+## サイズが変動するとサイズが意図せず追従してしまうことがある）。
+const TECH_NODE_SIZE := Vector2(220, 90)
+
+## 前提技術との接続線を結ぶ際、カード左端からどれだけ左（フレーム側）に迂回させるか。
+## side_marginの範囲内（フレーム左端とカード左端の間の余白）に収める。
+const TECH_CONNECTION_ELBOW := 12.0
+
+## requires解決用にカードの矩形（canvasローカル座標）を憶えておく。tech_id -> Rect2。
+var _tech_card_rect: Dictionary = {}
+
+## ブランチ(Research.BRANCHES)ごとに色分けした背景(Panel)を1つ作り、そのブランチに
+## 属する技術を縦に並べる。ブランチ間は横方向にずらして配置する簡易レイアウト（自動
+## 整列はしない）。TECH/BRANCHESが不変な間は初回の1回しか呼ばない想定（show_tech_tree()
+## 参照）。
 func _build_tech_graph() -> void:
-	## GraphEditは接続線描画用の内部ノード(connections_layer)を非internalな通常の子として
-	## 持っているため、get_children()を無条件に全消去すると壊れる。GraphElement
-	## （GraphNode/GraphFrame）だけを対象にする。free()で即座に破棄する（queue_free()だと
-	## 実際の破棄がフレーム末まで遅延し、同一フレーム内で連続して呼ばれた場合に
-	## 古いノード分の情報が残ってしまう可能性があるため）。
-	## free()で即座に破棄してから作り直す。
-	for child in tech_graph.get_children():
-		if child is GraphElement:
-			tech_graph.remove_child(child)
-			child.free()
+	for child in tech_canvas.get_children():
+		tech_canvas.remove_child(child)
+		child.free()
+	_tech_card_rect.clear()
 
 	var col_width := 260.0
 	var row_height := 110.0
 	var top_margin := 48.0
 	var side_margin := 24.0
 	var col_x := 0.0
+	var max_rows := 0
 
 	for branch_id in Research.BRANCHES:
 		var techs_in_branch: Array = []
@@ -431,61 +397,129 @@ func _build_tech_graph() -> void:
 				techs_in_branch.append(tech_id)
 		if techs_in_branch.is_empty():
 			continue
+		max_rows = max(max_rows, techs_in_branch.size())
 
 		var branch: Dictionary = Research.BRANCHES[branch_id]
-		var frame := GraphFrame.new()
-		frame.title = branch.label
-		frame.tint_color_enabled = true
-		frame.tint_color = branch.color
-		frame.position_offset = Vector2(col_x, 0)
+		var frame := Panel.new()
+		var frame_style := StyleBoxFlat.new()
+		frame_style.bg_color = branch.color
+		frame_style.corner_radius_top_left = 8
+		frame_style.corner_radius_top_right = 8
+		frame_style.corner_radius_bottom_left = 8
+		frame_style.corner_radius_bottom_right = 8
+		frame.add_theme_stylebox_override("panel", frame_style)
+		frame.position = Vector2(col_x, 0)
 		frame.size = Vector2(col_width, top_margin + techs_in_branch.size() * row_height)
-		frame.draggable = false  # 固定レイアウトの背景装飾。ドラッグでずれる必要は無い
-		tech_graph.add_child(frame)
+		frame.mouse_filter = Control.MOUSE_FILTER_IGNORE  # 背景装飾。カードのクリックを妨げない
+		tech_canvas.add_child(frame)
+
+		var frame_title := Label.new()
+		frame_title.text = branch.label
+		frame_title.position = Vector2(12, 8)
+		frame_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		frame.add_child(frame_title)
 
 		for i in range(techs_in_branch.size()):
 			var tech_id: String = techs_in_branch[i]
-			var gnode := _make_tech_graph_node(tech_id)
-			gnode.position_offset = Vector2(col_x + side_margin, top_margin + i * row_height)
-			tech_graph.add_child(gnode)
+			var card := _make_tech_card(tech_id)
+			card.position = Vector2(col_x + side_margin, top_margin + i * row_height)
+			tech_canvas.add_child(card)
+			_tech_card_rect[tech_id] = Rect2(card.position, TECH_NODE_SIZE)
 
 		col_x += col_width + 60.0
 
-	for tech_id in Research.TECH:
-		for req in Research.TECH[tech_id].get("requires", []):
-			if tech_graph.has_node(NodePath(req.tech_id)) and tech_graph.has_node(NodePath(tech_id)):
-				tech_graph.connect_node(req.tech_id, 0, tech_id, 0)
+	tech_canvas.custom_minimum_size = Vector2(max(col_x - 60.0, 0.0), top_margin + max_rows * row_height)
+	tech_canvas.size = tech_canvas.custom_minimum_size
+	tech_canvas.queue_redraw()
 
-	## _make_tech_graph_node()は初期の状態色（緑/半透明）しか設定しない。hint_techの
+	## _make_tech_card()は初期の状態色（緑/半透明）しか設定しない。hint_techの
 	## 発光はここでまとめて適用する（_refresh_tech_graph_status()と二重管理にしない）。
 	_refresh_tech_graph_status()
 
-func _make_tech_graph_node(tech_id: String) -> GraphNode:
+func _make_tech_card(tech_id: String) -> PanelContainer:
 	var tech: Dictionary = Research.TECH[tech_id]
 	var lv: int = Research.level_of(tech_id)
 	var max_lv: int = Research.max_level(tech_id)
 
-	var gnode := GraphNode.new()
-	gnode.name = tech_id
-	gnode.title = tech.name
-	gnode.size = Vector2(220, 90)
-	## ドラッグ可能のままだと、クリックでnode_selectedが飛んで詳細ポップアップが開いた
-	## 時点でマウスボタンがまだ押されている扱いのままになり、ポップアップに以後の入力を
-	## 奪われてGraphEdit側がボタンリリースを受け取れず、ノードがマウス追従し続けたまま
-	## 固まる不具合があった。固定レイアウトなのでドラッグできる必要が無く、丸ごと無効化する。
-	gnode.draggable = false
+	var card := PanelContainer.new()
+	card.name = tech_id
+	card.custom_minimum_size = TECH_NODE_SIZE
+	card.size = TECH_NODE_SIZE
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.gui_input.connect(_on_tech_card_gui_input.bind(tech_id))
+
+	var vbox := VBoxContainer.new()
+	vbox.name = "VBox"
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(vbox)
+
+	## autowrap（AUTOWRAP_WORD）は使わない──CJKテキストは単語境界の区切りが無いため、
+	## Godotの折り返し計算が1文字ずつ改行するような形で暴走し、カードが縦に大きく
+	## 伸びてしまう不具合があった（PanelContainerはContainerの一種で、子の最小サイズが
+	## 増えるとcustom_minimum_size/sizeを明示指定していてもそれ以上には縮められない
+	## というGodotの制約があるため、後から.sizeで戻しても効かない）。1行に収まらない
+	## 分はclip_text＋省略記号で切り詰め、カードの高さを常に固定に保つ。
+	var title_label := Label.new()
+	title_label.name = "Title"
+	title_label.text = tech.name
+	title_label.clip_text = true
+	title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title_label.add_theme_font_size_override("font_size", 15)
+	vbox.add_child(title_label)
 
 	var status_label := Label.new()
+	status_label.name = "Status"
 	status_label.text = _tech_status_text(tech_id, lv, max_lv)
-	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD
-	gnode.add_child(status_label)
-	gnode.set_slot(0, true, 0, UiStyle.LINK_COLOR, true, 0, UiStyle.LINK_COLOR)
+	status_label.clip_text = true
+	status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	vbox.add_child(status_label)
 
 	if max_lv > 0 and lv >= max_lv:
-		gnode.self_modulate = Color(0.290, 0.671, 0.620, 1.0)
+		card.self_modulate = Color(0.290, 0.671, 0.620, 1.0)
 	elif not Research.is_unlocked(tech_id):
-		gnode.self_modulate = Color(1, 1, 1, 0.5)
+		card.self_modulate = Color(1, 1, 1, 0.5)
 
-	return gnode
+	return card
+
+## tech_canvasのdrawシグナル用。前提技術（要求元）のカード左辺から、要求先カードの
+## 左辺へ、左側（フレームの余白部分）を迂回する形で線を引く。上下に隣接しないカード同士
+## （例：gravity_adaptation→geodesic_domeの間にradiative_coolingが挟まる）でも、
+## 直線だと間のカードに重なってしまうため、L字に迂回させることでどのカードの上にも
+## 乗らないようにする。
+func _draw_tech_connections() -> void:
+	for tech_id in Research.TECH:
+		for req in Research.TECH[tech_id].get("requires", []):
+			if not _tech_card_rect.has(req.tech_id) or not _tech_card_rect.has(tech_id):
+				continue
+			var from_rect: Rect2 = _tech_card_rect[req.tech_id]
+			var to_rect: Rect2 = _tech_card_rect[tech_id]
+			var from_point := Vector2(from_rect.position.x, from_rect.position.y + from_rect.size.y * 0.5)
+			var to_point := Vector2(to_rect.position.x, to_rect.position.y + to_rect.size.y * 0.5)
+			var elbow_x: float = from_rect.position.x - TECH_CONNECTION_ELBOW
+			tech_canvas.draw_polyline(
+				PackedVector2Array([from_point, Vector2(elbow_x, from_point.y), Vector2(elbow_x, to_point.y), to_point]),
+				UiStyle.LINK_COLOR, 2.0, true
+			)
+
+## 枠外ドラッグでの表示移動（パン）用の状態。カード自身はmouse_filter=STOPで個別に
+## gui_inputを消費するため、ここにはカード以外（背景・ブランチ枠の余白）をドラッグ
+## した場合の入力しか届かない。
+var _tech_dragging := false
+var _tech_drag_start_mouse := Vector2.ZERO
+var _tech_drag_start_scroll := Vector2.ZERO
+
+func _on_tech_canvas_gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_tech_dragging = true
+			_tech_drag_start_mouse = event.global_position
+			_tech_drag_start_scroll = Vector2(tech_scroll.scroll_horizontal, tech_scroll.scroll_vertical)
+		else:
+			_tech_dragging = false
+	elif event is InputEventMouseMotion and _tech_dragging:
+		var delta: Vector2 = event.global_position - _tech_drag_start_mouse
+		tech_scroll.scroll_horizontal = int(_tech_drag_start_scroll.x - delta.x)
+		tech_scroll.scroll_vertical = int(_tech_drag_start_scroll.y - delta.y)
 
 func _tech_status_text(tech_id: String, lv: int, max_lv: int) -> String:
 	if Research.is_in_progress(tech_id):
@@ -496,10 +530,11 @@ func _tech_status_text(tech_id: String, lv: int, max_lv: int) -> String:
 		return "Lv%d/%d（開発可能）" % [lv, max_lv]
 	return "Lv%d/%d（未アンロック）" % [lv, max_lv]
 
-func _on_tech_node_selected(node: Node) -> void:
-	_show_tech_detail(node.name)
+func _on_tech_card_gui_input(event: InputEvent, tech_id: String) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		_show_tech_detail(tech_id)
 
-## 技術ツリーのGraphNodeクリック時に呼ばれ、説明・現在レベル・前提技術・開発ボタンを
+## 技術ツリーのカードクリック時に呼ばれ、説明・現在レベル・前提技術・開発ボタンを
 ## ポップアップにまとめて表示する（旧リスト表示が1画面に並べていた情報の集約先）。
 func _show_tech_detail(tech_id: String) -> void:
 	var tech: Dictionary = Research.TECH.get(tech_id, {})
