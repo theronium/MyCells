@@ -383,8 +383,12 @@ func _build_tech_graph() -> void:
 		child.free()
 	_tech_card_rect.clear()
 
-	var col_width := 260.0
-	var row_height := 110.0
+	## col_width/row_heightはカード(TECH_NODE_SIZE 220x90)＋side_margin(24)を左右・上下に
+	## 均等に取れるサイズにしてある（268=220+24*2, 114=90+24*2相当）。以前はどちらもカードの
+	## サイズに余白を意識せず決め打ちしていたため、右端・下端の余白が左端(side_margin)・
+	## 上端(top_margin、ブランチ見出し用の別枠)より狭く見える不具合があった。
+	var col_width := 268.0
+	var row_height := 114.0
 	var top_margin := 48.0
 	var side_margin := 24.0
 	var col_x := 0.0
@@ -428,7 +432,14 @@ func _build_tech_graph() -> void:
 
 		col_x += col_width + 60.0
 
-	tech_canvas.custom_minimum_size = Vector2(max(col_x - 60.0, 0.0), top_margin + max_rows * row_height)
+	## フレームの右端・下端ちょうどでcanvasを終わらせると、スクロールバー自体が
+	## その位置に重なってしまい、side_margin分の余白（フレーム内の右端・下端）が
+	## 実質潰れて見えなくなる（左端・上端はスクロールバーが無い側なので余白がそのまま
+	## 見える）。canvas自体をtop_margin分だけ余分に確保し、スクロールし切っても
+	## フレームの外側に上端と同等の空白が残るようにする。
+	tech_canvas.custom_minimum_size = Vector2(
+		max(col_x - 60.0, 0.0) + top_margin, top_margin + max_rows * row_height + top_margin
+	)
 	tech_canvas.size = tech_canvas.custom_minimum_size
 	tech_canvas.queue_redraw()
 
@@ -691,7 +702,49 @@ func show_credits() -> void:
 		"（OpenAI）で生成した画像を使用しています。",
 		true
 	)
+	content.add_child(HSeparator.new())
 
+	_add_label("BGM")
+	_add_label(
+		"背景音楽「Eclipse Reborn」（作曲：MFP【Marron Fields Production】、DOVA-SYNDROME）を使用しています。",
+		true
+	)
+
+	visible = true
+
+## メニューバーの「設定」から開く。今のところBGM音量のみ（他の設定項目が増えたら
+## ここに行を足していく）。Music.gd側がConfigFile（user://settings.cfg）へ永続化するため、
+## ここではスライダーの表示と値変更の橋渡しだけを行う。
+func show_settings() -> void:
+	header_title.text = "⚙️ 設定"
+	_clear_content()
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+
+	var label := Label.new()
+	label.text = "BGM音量"
+	row.add_child(label)
+
+	var slider := HSlider.new()
+	slider.min_value = 0.0
+	slider.max_value = 1.0
+	slider.step = 0.01
+	slider.value = Music.volume
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(slider)
+
+	var value_label := Label.new()
+	value_label.text = "%d%%" % roundi(Music.volume * 100.0)
+	value_label.custom_minimum_size = Vector2(48, 0)
+	row.add_child(value_label)
+
+	slider.value_changed.connect(func(v: float):
+		Music.set_volume(v)
+		value_label.text = "%d%%" % roundi(v * 100.0)
+	)
+
+	content.add_child(row)
 	visible = true
 
 func _purpose_meaning(code: String) -> String:

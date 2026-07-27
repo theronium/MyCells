@@ -32,6 +32,7 @@ const SPEED_OPTIONS := [1.0, 10.0, 50.0, 100.0, 200.0, 1000.0, 5000.0]
 @onready var _load_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/LoadButton
 @onready var _help_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/HelpButton
 @onready var _credits_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/CreditsButton
+@onready var _settings_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/SettingsButton
 @onready var _view_label: Label = $VBoxRoot/MenuBar/MenuHBox/ViewLabel
 @onready var _back_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/BackButton
 
@@ -60,7 +61,8 @@ var _events_glow_tween: Tween
 
 func _ready() -> void:
 	for link in [_tech_button, _species_button, _survey_button, _economy_button, _events_button,
-			_history_button, _save_button, _load_button, _help_button, _credits_button, _back_button]:
+			_history_button, _save_button, _load_button, _help_button, _credits_button,
+			_settings_button, _back_button]:
 		UiStyle.style_link(link)
 
 	orbit_map.body_selected.connect(_on_body_selected)
@@ -91,6 +93,7 @@ func _ready() -> void:
 	_load_button.pressed.connect(overlay.show_load)
 	_help_button.pressed.connect(overlay.show_help)
 	_credits_button.pressed.connect(overlay.show_credits)
+	_settings_button.pressed.connect(overlay.show_settings)
 	_back_button.pressed.connect(orbit_map.show_system_view)
 
 	detail_panel.request_survey.connect(_on_request_survey)

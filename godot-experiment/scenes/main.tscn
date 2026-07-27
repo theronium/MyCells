@@ -156,6 +156,10 @@ text = "❓ HELP"
 layout_mode = 2
 text = "📜 クレジット"
 
+[node name="SettingsButton" type="LinkButton" parent="VBoxRoot/MenuBar/MenuHBox"]
+layout_mode = 2
+text = "⚙️ 設定"
+
 [node name="ViewSpacer" type="Control" parent="VBoxRoot/MenuBar/MenuHBox"]
 layout_mode = 2
 size_flags_horizontal = 3

@@ -499,6 +499,22 @@ func migration_blocked_reason(body_id: String) -> String:
 		return "居住区に空きがありません"
 	if find_migration_source(Research.population_per_ship(), body_id) == "":
 		return "移民元にできるだけの人口を持つ天体がありません"
+	## 月間収支（レート）が黒字でも、手持ち資金（残高）がMissions.start_migration()の
+	## Economy.spend_all()に足りていなければ実際には送れない――ドーム・居住区の建設で
+	## EUを使い切った直後はこの状態になりやすい（総資源はEconomy.monthly_tick()で月1回しか
+	## 増えないため、月の途中で条件を満たしても次の月次収入まで無言で送れなくなっていた）。
+	if not Economy.can_afford(Missions.MIGRATE_COST, Missions.MIGRATE_METAL_COST, Missions.MIGRATE_RARE_COST):
+		var missing: Array = []
+		if Economy.total_eu < Missions.MIGRATE_COST:
+			missing.append("EU")
+		if Economy.total_metal < Missions.MIGRATE_METAL_COST:
+			missing.append("金属")
+		if Economy.total_rare_metal < Missions.MIGRATE_RARE_COST:
+			missing.append("レア")
+		return "%sが不足しています（移民船には⚡%d EU・⛏️%d・💎%d が必要）" % [
+			"・".join(PackedStringArray(missing)),
+			int(Missions.MIGRATE_COST), int(Missions.MIGRATE_METAL_COST), int(Missions.MIGRATE_RARE_COST),
+		]
 	var net_income: float = Economy.net_monthly_eu()
 	if net_income < MIGRATION_MIN_NET_INCOME:
 		return "月間収支が+%d EU未満のため移民できません（現在：%+d EU/月）" % [
