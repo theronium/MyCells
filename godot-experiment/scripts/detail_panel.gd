@@ -245,6 +245,9 @@ func _update_action_button(body: Dictionary) -> void:
 	## 「押してもカウントダウンが始まらず資源も減らない」無言の失敗になる
 	## （overlay_panel.gd _update_dispatch_confirm()と同じ理由）。
 	var can_afford_survey: bool = Economy.can_afford(Missions.SURVEY_COST, Missions.SURVEY_METAL_COST, Missions.SURVEY_RARE_COST)
+	## design/gameloop.md「航続距離」。Missions.start_survey()も同じ判定で拒否するため、
+	## ここで先に弾かないと資源不足と同じ「押しても無言で何も起きない」状態になる。
+	var in_range: bool = Missions.in_cruising_range(body)
 	if Bodies.is_swarm(body.id):
 		## トロヤ群等は調査のたびに新規発見するため、調査ボタンの位置がちょうど押しやすく
 		## 「発見済みだがまだ菌を送っていない天体」を放置したまま次々調査してしまいがち
@@ -265,7 +268,10 @@ func _update_action_button(body: Dictionary) -> void:
 		action_button.text = "発｜調査船を送る・新規発見（%s・%d日）" % [
 			survey_cost, Missions.calc_travel_days(body)
 		]
-		if not can_afford_survey:
+		if not in_range:
+			action_button.text += "（航続距離外）"
+			action_button.disabled = true
+		elif not can_afford_survey:
 			action_button.text += "（資源不足）"
 			action_button.disabled = true
 		action_button.visible = true
@@ -279,7 +285,10 @@ func _update_action_button(body: Dictionary) -> void:
 		action_button.text = "調査船を送る（%s・%d日）" % [
 			survey_cost, Missions.calc_travel_days(body)
 		]
-		if not can_afford_survey:
+		if not in_range:
+			action_button.text += "（航続距離外）"
+			action_button.disabled = true
+		elif not can_afford_survey:
 			action_button.text += "（資源不足）"
 			action_button.disabled = true
 		action_button.visible = true

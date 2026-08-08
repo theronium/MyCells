@@ -559,6 +559,28 @@ static func get_orbit_radius(body: Dictionary) -> float:
 		return get_orbit_radius(find_body(body.host_id))
 	return 0.0
 
+## design/gameloop.md「航続距離」の判定に使う、地球からの実距離（AU、最接近時の目安）。
+## ほとんどの天体はorbit_monthsが既に実比率に準拠している（コメント冒頭参照）ため、
+## ケプラーの第3法則（軌道長半径a[AU] = 公転周期T[年]の2/3乗）で逆算し、地球(1AU)との
+## 差を取るだけで求まる——追加のデータを持たせる必要が無い。ただし以下の3件は
+## 「公転周期が同じ＝距離が同じ」という単純化が成り立たないため実値を直接指定する：
+## トロヤ群は正三角形配置で公転周期こそ母天体と同じだが実距離は別（地球トロヤ群は
+## 太陽-地球と正三角形なので地球からも1AU）、月は地球のごく近傍（軌道長半径という
+## 概念自体が馴染まない）。
+static func get_distance_from_earth_au(body: Dictionary) -> float:
+	if body.id == "chronos":
+		return 0.0
+	if body.id == "luna":
+		return 0.0026  # 実距離 約38万km
+	if body.id == "earth_trojans":
+		return 1.0  # 太陽-地球と正三角形配置のため、地球からの距離も太陽と同じ1AU
+	if body.id == "jupiter_trojans":
+		return 4.5  # 木星の軌道長半径とほぼ同程度（L4/L5の位相により変動する目安値）
+	if body.has("host_id"):
+		return get_distance_from_earth_au(find_body(body.host_id))
+	var semi_major_au: float = pow(get_orbit_months(body) / 12.0, 2.0 / 3.0)
+	return abs(semi_major_au - 1.0)
+
 ## Research「菌強化」Lv3のスノーライン以遠ボーナス判定に使う。
 static func is_beyond_snow_line(body: Dictionary) -> bool:
 	return get_orbit_radius(body) > SNOW_LINE_RADIUS

@@ -24,6 +24,7 @@ const BRANCHES := {
 	"space": {"label": "宇宙特有技術", "color": Color(0.890, 0.635, 0.302, 0.35)},
 	"fungal": {"label": "菌種", "color": Color(0.290, 0.671, 0.620, 0.35)},
 	"migration": {"label": "移民", "color": Color(0.55, 0.55, 0.85, 0.35)},
+	"galaxy": {"label": "FTL・銀河進出", "color": Color(0.70, 0.40, 0.80, 0.35)},
 }
 
 ## levels: [{cost, dev_days, ...効果...}, ...]。配列のインデックス0がLv1の内容（Lv0は
@@ -38,6 +39,26 @@ const TECH := {
 		"requires": [],
 		"levels": [
 			{"cost": 5000.0, "dev_days": 30, "travel_time_mult": 0.6},
+		],
+	},
+	## 恒星系内版の「航続距離」（galaxy.md「検知距離とFTL通信」の恒星間版と対になる発想）。
+	## Bodies.get_distance_from_earth_au()は月0.0026AU・地球トロヤ群/金星/火星が概ね
+	## 0.3〜1AU・小惑星帯が1.4AU台・木星が4.2AU・土星が8.5AU・天王星が18AU・海王星が29AU・
+	## 冥王星/カイパーベルトが38〜40AU、と実際の距離比に準拠して分布する。各レベルの
+	## cruising_range_auはこの分布に合わせて「月のみ」→「内惑星圏」→「小惑星帯」→
+	## 「木星圏」→「土星圏」→「天王星以遠まで全域」という発見段階を刻む。
+	## BASE_CRUISING_RANGE_AU（未研究時の初期値、月をぎりぎり含む）はMissions側で参照する。
+	"cruising_range": {
+		"id": "cruising_range", "name": "航続距離拡張", "branch": "space",
+		"desc": "調査船・移民船が地球から到達できる距離を段階的に伸ばす（宇宙特有技術ブランチ）。未研究の間は月までしか届かない。",
+		"requires": [],
+		"levels": [
+			{"cost": 3000.0, "dev_days": 30, "cruising_range_au": 1.0},
+			{"cost": 6000.0, "dev_days": 45, "cruising_range_au": 2.0},
+			{"cost": 12000.0, "dev_days": 60, "cruising_range_au": 5.0},
+			{"cost": 20000.0, "dev_days": 75, "cruising_range_au": 10.0},
+			{"cost": 30000.0, "dev_days": 90, "cruising_range_au": 20.0},
+			{"cost": 45000.0, "dev_days": 105, "cruising_range_au": 41.0},
 		],
 	},
 	"fungal_reinforce": {
@@ -99,6 +120,40 @@ const TECH := {
 			{"cost": 5000.0, "dev_days": 30, "population_per_ship": 50.0},
 			{"cost": 8000.0, "dev_days": 45, "population_per_ship": 100.0},
 			{"cost": 12000.0, "dev_days": 60, "population_per_ship": 200.0},
+		],
+	},
+	## design/galaxy.md「前提技術ノード：FTL通信・FTLエンジン」。この2つが揃うまで
+	## 恒星系外へは出られない（片方だけでは出られない）。cosmo_shellよりさらに後半の
+	## 到達点という位置づけのため、コスト・開発日数はメガストラクチャー級より一段重くする。
+	"ftl_comms": {
+		"id": "ftl_comms", "name": "FTL通信", "branch": "galaxy",
+		"desc": "恒星系外との通信・信号検知を解禁する（FTL・銀河進出ブランチ）。異星文明の存在を検知できるようになるが、まだ物理的な移動はできない。前提となる技術は無く、単独で研究に着手できる。",
+		"requires": [],
+		"levels": [
+			{"cost": 80000.0, "dev_days": 90},
+		],
+	},
+	"ftl_engine": {
+		"id": "ftl_engine", "name": "FTLエンジン", "branch": "galaxy",
+		"desc": "恒星系外への物理的な移動（コスモライケンのFTL航法）を解禁する（FTL・銀河進出ブランチ）。本技術が未開発の間は恒星系外へ出られない。",
+		"requires": [{"tech_id": "ftl_comms", "min_level": 1}],
+		"levels": [
+			{"cost": 150000.0, "dev_days": 120},
+		],
+	},
+	## design/galaxy.md「天体航行技術」。short距離ワープドライブ(warp_short)が恒星系内の
+	## 移動"日数"をtravel_time_multで縮めるのに対し、こちらは恒星間FTL移動の"日数あたり
+	## 資源消費"（未実装のFTLミッションコストで参照予定のftl_cost_per_day_mult）を下げる
+	## ——移動時間はそのまま、必要搭載量（EU・金属・レアメタル）だけ減る、という役割分担。
+	## FTLエンジンが無ければ短縮する対象（日数コスト）自体が存在しないため、galaxyブランチ
+	## の中でもftl_engineより後段に置く。
+	"celestial_navigation": {
+		"id": "celestial_navigation", "name": "天体航行技術", "branch": "galaxy",
+		"desc": "恒星間FTL移動の日数あたり資源消費を抑える航法技術（FTL・銀河進出ブランチ）。FTLエンジン解禁後の運用コストを現実的な範囲に抑えるための技術で、FTL自体を解禁するものではない。",
+		"requires": [{"tech_id": "ftl_engine", "min_level": 1}],
+		"levels": [
+			{"cost": 100000.0, "dev_days": 100, "ftl_cost_per_day_mult": 0.8},
+			{"cost": 200000.0, "dev_days": 150, "ftl_cost_per_day_mult": 0.6},
 		],
 	},
 }
@@ -199,6 +254,12 @@ func resistance_multiplier() -> float:
 func snow_line_bonus_multiplier() -> float:
 	return _current_level_effect_product("snow_line_bonus")
 
+## design/galaxy.md「移動日数に応じた追加コスト」の日数あたりEU・金属・レアメタル係数に
+## 掛ける合成倍率（天体航行技術等）。FTLミッションのコスト計算が実装される際に参照する想定
+## （現時点ではFTLミッション自体が未実装のため、このgetterは先行して用意してあるだけ）。
+func ftl_cost_per_day_multiplier() -> float:
+	return _current_level_effect_product("ftl_cost_per_day_mult")
+
 ## 移民船1隻あたりの輸送人数（migrant_shipの現在レベルのlevels[]から直接参照）。
 ## 他の倍率系（_current_level_effect_product）と違い他技術と掛け合わせる値ではないため専用にする。
 func population_per_ship() -> float:
@@ -206,6 +267,24 @@ func population_per_ship() -> float:
 	if lv <= 0:
 		return 0.0
 	return float(TECH["migrant_ship"].levels[lv - 1].get("population_per_ship", 0.0))
+
+## 未研究時でも月には届く初期値（Bodies.get_distance_from_earth_au("luna")=0.0026AUに
+## 余裕を持たせた値）。cruising_range_au()のフォールバックとしてMissionsからも参照される。
+const BASE_CRUISING_RANGE_AU := 0.01
+
+## 現在の航続距離（AU）。cruising_range技術のレベルに応じた絶対値（population_per_ship()と
+## 同じ理由でmultiplicativeな_current_level_effect_product()は使わない）。Missions側の
+## Bodies.get_distance_from_earth_au(body)との比較で到達可否を判定する。
+func cruising_range_au() -> float:
+	var lv: int = level_of("cruising_range")
+	if lv <= 0:
+		return BASE_CRUISING_RANGE_AU
+	return float(TECH["cruising_range"].levels[lv - 1].get("cruising_range_au", BASE_CRUISING_RANGE_AU))
+
+## design/galaxy.md「前提技術ノード」：FTL通信・FTLエンジンの両方が開発済みかどうか。
+## 銀河マップ・恒星系外への移動を解禁するかどうかの判定に使う。
+func ftl_unlocked() -> bool:
+	return level_of("ftl_comms") > 0 and level_of("ftl_engine") > 0
 
 ## 「ニューゲーム」用。
 func reset() -> void:

@@ -11,7 +11,6 @@ signal view_changed(view_label: String, is_moon_view: bool)
 
 const RING_COLOR := Color(0.918, 0.906, 0.961, 0.08)
 const SUN_COLOR := Color(0.890, 0.635, 0.302)
-const PLANET_CORE_COLOR := Color(0.290, 0.671, 0.620)
 ## 天体ドットの丸置き換えグリフ（Material Symbols "Filled"、fonts/material_symbols_ui.ttf、
 ## icons/README.md参照）。土星だけplanet（輪1本）、それ以外の通常惑星はpublic（globe系）、
 ## 衛星ビュー中の全衛星はdark_mode（三日月）。複数のglobe/moon系候補を比較した結果、
@@ -162,6 +161,14 @@ func show_moon_view(planet_id: String) -> void:
 		var moon_b: Dictionary = Bodies.find_body(pair.b_id)
 		if not moon_a.is_empty() and not moon_b.is_empty():
 			_add_horseshoe_pair(moon_a, moon_b, pair)
+	## 中心の惑星本体も選択できるようにする（以前は_draw()側の装飾アイコンのみで
+	## クリック不能だった）。orbiter無し・selfに直接ぶら下げてVector2.ZERO固定＝
+	## 公転させない、という点だけ通常の_add_body()と異なる。他は同じplanet_dot.gd
+	## 経由の点なので、選択ハイライト・用途バッジ・赤字バッジ等がそのまま使える。
+	## 装飾用アイコンサイズ（旧_draw()の16*2.4）に合わせ、通常の天体(半径7)より大きくする。
+	var hub_dot := _make_dot(planet, self, Vector2.ZERO, false)
+	hub_dot.dot_radius = 16.0
+	_dots.append({"body": planet, "dot": hub_dot, "orbiter": self})
 	print("[orbit_map] moon view (", planet_id, ") ready. dots=", _dots.size())
 	# show_system_view()と同じ理由（誤操作防止）に加え、衛星ビューに入った直後に
 	# 詳細パネルが自動で開いて画面を塞いでしまう問題があったため、ここでも
@@ -174,6 +181,12 @@ func _clear_view() -> void:
 	for orb in _orbiter_nodes:
 		orb.node.queue_free()
 	_orbiter_nodes.clear()
+	## show_moon_view()の中心天体（hub_dot）はorbiter無しでself直下に直接ぶら下がるため、
+	## 上のorbiter一括解放だけでは消えない。_dots全体を明示的に解放することで、hub_dotの
+	## 有無を問わず確実にクリアする（既にorbiter経由で解放待ちの子にqueue_free()を
+	## 重ねて呼んでも無害）。
+	for entry in _dots:
+		entry.dot.queue_free()
 	_dots.clear()
 	_belt_decor.clear()
 	_horseshoe_entries.clear()
@@ -228,14 +241,12 @@ func _update_ships() -> void:
 			_ship_markers.erase(uid)
 
 func _draw() -> void:
-	var icon_size := 16.0 * 2.4
-	var icon_offset := Vector2(-icon_size * 0.5, icon_size * 0.4)
-	if _center_is_planet:
-		# 衛星ビューの中心＝今見ている惑星本体。土星の衛星ビューだけplanet（輪1本）、
-		# それ以外はglobeにして太陽系マップでの見た目（_dot_icon_for）と揃える。
-		var hub_icon: String = PLANET_ICON if _return_to_id == "saturn" else GLOBE_ICON
-		draw_string(UI_ICON_FONT, icon_offset, hub_icon, HORIZONTAL_ALIGNMENT_CENTER, -1, icon_size, PLANET_CORE_COLOR)
-	else:
+	## 衛星ビューの中心（惑星本体）は、旧バージョンではここで装飾アイコンとして描くだけ
+	## だったが、今はshow_moon_view()で本物のplanet_dot.gd天体として追加しクリック可能に
+	## したため、太陽アイコンの描画だけがこの関数に残る。
+	if not _center_is_planet:
+		var icon_size := 16.0 * 2.4
+		var icon_offset := Vector2(-icon_size * 0.5, icon_size * 0.4)
 		draw_string(UI_ICON_FONT, icon_offset, SUNNY_ICON, HORIZONTAL_ALIGNMENT_CENTER, -1, icon_size, SUN_COLOR)
 	for orb in _orbiter_nodes:
 		draw_arc(Vector2.ZERO, orb.radius, 0.0, TAU, 64, RING_COLOR, 1.0)
@@ -356,7 +367,9 @@ func _apply_badges(dot: Node2D, body: Dictionary, mission = null) -> void:
 func _dot_icon_for(body: Dictionary) -> String:
 	if body.id == "saturn":
 		return PLANET_ICON
-	if _center_is_planet:
+	## 衛星ビューの中心（今見ている惑星本体）は、周囲を回る衛星と違い惑星そのものなので
+	## 通常のglobe/planetアイコン扱いにする（_return_to_idが今のビューの中心天体id）。
+	if _center_is_planet and body.id != _return_to_id:
 		return MOON_ICON
 	if Bodies.is_swarm(body.id):
 		return ROCK_ICON

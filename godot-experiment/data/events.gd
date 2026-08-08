@@ -73,11 +73,21 @@ static var CHAIN := [
 						return true
 			return false,
 	},
+	## design/gameloop.md「航続距離」導入に伴い、requiresをtutorial_01から
+	## moon_09_send_migrants（月開拓チェーンの完了、CHAIN後方）へ変更した。地球トロヤ群は
+	## 実距離約1AUで月(0.0026AU)よりはるかに遠く、航続距離拡張Lv1（1AU、月チェーン内の
+	## tutorial_05_cruising_rangeで開発）が済むまで調査船が届かない。tutorial_05を直接
+	## requiresにせず月移民の完了（moon_09）を待つのは、月チェームの続き（moon_07以降）と
+	## トロヤ群調査が同時に「到達可能」になって並行進行してしまうのを防ぐため（複数
+	## イベントの同時進行を避ける方針）。CHAIN内の物理的な並び順（tutorial_02〜04が
+	## 月開拓チェーンより前）は変えていない——ファイル冒頭コメントの通り、物理的な並び順は
+	## 「同時に成立しうる分岐」の優先順位にしか影響せず、requiresで一本道になっている限り
+	## 実際の進行順序はrequiresの連鎖だけで決まるため、このIDのままでも問題ない。
 	{
 		"id": "tutorial_02_survey_trojans",
 		"title": "チュートリアル：最初の調査",
 		"body": "次に地球圏トロヤ群を調べてみましょう。トロヤ群の点を選択し、詳細パネルから「調査船を送る・新規発見」を実行してください。",
-		"requires": "tutorial_01_dispatch_metabolism", "target_id": "earth_trojans",
+		"requires": "moon_09_send_migrants", "target_id": "earth_trojans",
 		"hint_action": "survey",
 		"check": func() -> bool:
 			return Bodies.find_body("earth_trojans").get("discovered", []).size() > 0,
@@ -124,7 +134,7 @@ static var CHAIN := [
 		"id": "moon_04_survey",
 		"title": "月開拓：調査",
 		"body": "地球から最も近い月を調べましょう。地球圏（起点）を選び、天体名の右にある「衛星ビュー」から月を選び、「調査船を送る」を実行してください。ここまでのチュートリアルでEUを使い切っている頃合いなので、この目標の開始時に調査船ぶんの資金を支給します。",
-		"requires": "tutorial_03_dispatch_trojans", "target_id": "luna",
+		"requires": "tutorial_01_dispatch_metabolism", "target_id": "luna",
 		"hint_action": "survey",
 		"check": func() -> bool:
 			return Bodies.find_body("luna").get("explored", false),
@@ -151,25 +161,33 @@ static var CHAIN := [
 		## 上乗せ分は自己負担のまま（無制限に満額保証すると×n機能の駆け引きが消える）。
 		"reward": {"eu": 2500.0, "metal": 30.0, "rare_metal": 0.0},
 	},
+	## design/gameloop.md「航続距離」。以前ここには「金属190・レア45が貯まるまで時間経過で
+	## 待つ」だけのmoon_06_stockpileがあったが、月を最初の移民先にした（tutorial_02/03/04と
+	## moon_04〜09の順序入れ替え）ことで、月コロニー単独の産出だけを待つ体感時間が
+	## 長くなってしまった。「何もせず待つ」イベントを、「航続距離拡張を研究する」という
+	## 能動的な行動に置き換える——技術開発にも日数はかかるが、その間に金属・レアメタルは
+	## 同じく裏で貯まり続けるため、待ち時間そのものは変わらなくても「次に進んでいる」
+	## 実感を伴う。研究完了と同時に地球トロヤ群・金星・火星への調査船派遣も解禁されるため、
+	## 月移民の完了（moon_09）を待たずに他の天体を調べ始められる。
 	{
-		"id": "moon_06_stockpile",
-		"title": "月開拓：資源を溜める",
-		## 「建設費が貯まるまで」だけだとEU（電力通貨）の話だと誤解しやすく、実際は
-		## 金属・レアメタルの蓄積が条件（EUがどれだけ貯まっても無関係）なため、実プレイで
-		## 「EUが4万を超えても終わらない、バグかどうか分からない」という指摘があった。
-		## 具体的な目標値（ドーム100/30＋居住区90/15＝金属190・レア45、
-		## Habitation.GEODESIC_METAL_COST等参照）を本文にそのまま書く。
-		"body": "月のコロニーが金属・レアメタルを産出し始めます。ドーム（金属100・レア30）＋居住区（金属90・レア15）ぶん、合計で金属190・レアメタル45が貯まるまで、時間経過（速度倍率を上げると早く進みます）で待ちましょう。EU（電力通貨）がいくら貯まっても、金属・レアメタルが足りなければ次には進めません（メニューの「収支」で現在の蓄積量を確認できます）。EUに余裕があれば未定着の菌を送ると、産出量を増加できます（詳しくはHELPを参照）。",
-		"requires": "moon_05_dispatch", "target_id": "luna",
+		"id": "tutorial_05_cruising_range",
+		"title": "チュートリアル：航続距離を伸ばす",
+		"body": "月より遠くへ調査船・移民船を送るには、航続距離を伸ばす技術が必要です。技術ツリーを開き、「航続距離拡張」をLv1まで開発してください。開発が完了すると、地球トロヤ群・金星・火星など、内惑星圏の天体まで調査船を送れるようになります。",
+		"requires": "moon_05_dispatch", "target_id": "",
+		"hint_tech": [{"tech_id": "cruising_range", "min_level": 1}],
 		"check": func() -> bool:
-			return Economy.total_metal >= Habitation.GEODESIC_METAL_COST + Habitation.FACILITIES["habitat"].metal_cost \
-				and Economy.total_rare_metal >= Habitation.GEODESIC_RARE_COST + Habitation.FACILITIES["habitat"].rare_cost,
+			return Research.level_of("cruising_range") >= 1,
+		## cruising_range Lv1のコスト(3000EU)をほぼ満額まかなう（moon_04・moon_05と同じ
+		## 「序盤は満額寄り」の方針、chain冒頭コメント参照）。金属はSURVEY_METAL_COST(30)分を
+		## 添えて、研究完了後すぐに新しい天体へ調査船を送れるようにする（「距離開発と
+		## 調査可能な報酬を先に与える」という狙い）。
+		"reward": {"eu": 2500.0, "metal": 30.0, "rare_metal": 0.0},
 	},
 	{
 		"id": "moon_07_migration_tech",
 		"title": "月移民：技術開発",
 		"body": "人類移民には3つの技術が必要です。技術ツリーを開き、重力順応技術・ジオデシックドーム・移民船建造を開発してください（ジオデシックドームは重力順応技術を先に開発しないと選べません）。ここで開発した技術は月に限らず、今後どの天体でも使い回せます。",
-		"requires": "moon_06_stockpile", "target_id": "luna",
+		"requires": "tutorial_05_cruising_range", "target_id": "luna",
 		## overlay_panel.gd「技術ツリーで対象ツリーを光らせる」用。research.gd TECH側の
 		## requires配列と同じ{tech_id, min_level}形式にしてある。まだmin_level未満の
 		## ノードだけを光らせる（既に満たした技術は光らせない、_refresh_tech_graph_status()
@@ -252,18 +270,27 @@ static var CHAIN := [
 			return false,
 		"celebration_body": "農場の収穫が安定し、月面基地に追加の定住者が加わりました。",
 	},
+	## design/gameloop.md「航続距離」・events.gd並行進行方針。火星チェーン（mars_04〜）の
+	## 入口。金星チェーン（venus_07〜）はガイド上requires: snow_04_jupiter_colonize
+	## （火星スノーラインチェーンの末尾）で一本化してあるため、このイベント自体は
+	## 直接requiresにはならないが、菌強化Lv1は金星到達時にも効くため引き続き案内文で触れる
+	## （自由操作で金星へ先回りするプレイヤーにも、先に済ませておくことを推奨する形）。
 	{
 		"id": "mars_00_fungal_prep",
 		"title": "火星テラフォーミング：菌強化Lv1",
 		## 菌強化（fungal_reinforce）は全株の耐性値を底上げする（compatibility.gd
-		## total_compatibility()のResearch.resistance_multiplier()）。火星は複数軸が
-		## そこそこ過酷（bodies.gd AXIS_CLASSES["mars"]）で、特に光合成株・代謝株は
+		## total_compatibility()のResearch.resistance_multiplier()）。火星・金星は複数軸が
+		## そこそこ過酷（bodies.gd AXIS_CLASSES["mars"/"venus"]）で、特に光合成株・代謝株は
 		## Lv0のままだと初期適合率が20%を割り込み群崩壊リスクの帯に入りやすいため
-		## （Compat.growth_modifier()）、火星到達前にLv1（2000EU、最安）だけは
-		## 済ませておく前提にする。Lv2・Lv3は任意（スノーライン超えにはLv3が別途必要、
-		## snow_02_fungal_reinforce参照）。
-		"body": "火星への定着に備え、技術ツリーで「菌強化」をLv1まで開発してください。全株の耐性値が底上げされ、火星到達直後の適合率が20%を割り込んで個体数が減り始めるリスクを抑えられます。",
-		"requires": "moon_09_send_migrants", "target_id": "",
+		## （Compat.growth_modifier()）、到達前にLv1（2000EU、最安）だけは済ませておく前提に
+		## する。Lv2・Lv3は任意（スノーライン超えにはLv3が別途必要、snow_02_fungal_reinforce
+		## 参照）。
+		"body": "火星への定着に備え、技術ツリーで「菌強化」をLv1まで開発してください。全株の耐性値が底上げされ、到達直後の適合率が20%を割り込んで個体数が減り始めるリスクを抑えられます（同じ耐性ボーナスは金星にも効くので、先に済ませておくと安全です）。",
+		## トロヤ群調査（tutorial_02〜04）が完了した後に置く（「金星火星イベントはトロヤが
+		## 済んだ後」）。トロヤ群のうちtutorial_03（菌を送る、本筋）だけをrequiresにし、
+		## tutorial_04（採掘、任意の背景分岐）の完了までは待たない——tutorial_04自体が
+		## 意図的に本筋から外した任意行動のため、ここをブロッキングにしない。
+		"requires": "tutorial_03_dispatch_trojans", "target_id": "",
 		"hint_tech": [{"tech_id": "fungal_reinforce", "min_level": 1}],
 		"check": func() -> bool:
 			return Research.level_of("fungal_reinforce") >= 1,
@@ -292,13 +319,16 @@ static var CHAIN := [
 	{
 		"id": "venus_07_metabolism_dispatch",
 		"title": "金星テラフォーミング：菌を送り込む",
-		## requiresはmars_06_terraform_complete（火星の大気収束＝プレイヤー操作不要で
-		## 完了まで100+ヶ月かかりうる）ではなく、あえてmars_05_dispatch（火星に菌を
-		## 送り終えた時点）にしている。火星の完了待ちで金星の着手までブロックすると、
-		## 待機中プレイヤーがその間ずっと何もできない無駄な待ち時間になっていた
-		## （火星は以後CHAIN後方のmars_06として、プレイヤー操作を挟まず背景で自動完了する）。
-		"body": "火星の次は金星（高温・高圧・強酸性）です。耐久株は定着済み。金星を選び「増援を送る」で光合成株・代謝株・胞子株の3つを送ってください。\n\n耐久株が生きた状態でこの3株が揃うと、金星の全株が毎月「適応」の抽選を受けて耐性値を獲得していきます。適合率が急に跳ね上がるのはこの抽選に当たった時です。\n\n適合率は最初かなり低く出ます。菌選択画面で株数を多め（3〜5）に増やして送ると、発現まで持ちこたえやすくなります。耐久株が全滅していた場合は組み合わせが揃わないため、先に送り直してください。\n\n火星のテラフォーミングは並行して進むので、待たずに着手できます。",
-		"requires": "mars_05_dispatch", "target_id": "venus",
+		## 一時的にrequiresをmars_00_fungal_prep（火星・金星共通の入口）から
+		## snow_04_jupiter_colonize（火星スノーラインチェーンの末尾）へ変更した。金星と
+		## 火星のスノーラインチェーン（snow_01〜04：操作を伴う）が同時に「到達可能」だと
+		## 2つの流れを並行して追う負担が大きいため、ガイド上は火星→スノーラインまで終えてから
+		## 金星、という一本道にする。ただしallow_early_completion（check_progress()参照）で、
+		## プレイヤーが自由操作で先に金星へ手を出していた場合はこのrequiresを待たず追いつく
+		## ——「一本道の案内」と「先回りした人を待たせない」を両立させる。
+		"body": "火星のスノーラインチェーンが一段落したら、金星（高温・高圧・強酸性）にも着手しましょう。耐久株は定着済み。金星を選び「増援を送る」で光合成株・代謝株・胞子株の3つを送ってください。\n\n耐久株が生きた状態でこの3株が揃うと、金星の全株が毎月「適応」の抽選を受けて耐性値を獲得していきます。適合率が急に跳ね上がるのはこの抽選に当たった時です。\n\n適合率は最初かなり低く出ます。菌選択画面で株数を多め（3〜5）に増やして送ると、発現まで持ちこたえやすくなります。耐久株が全滅していた場合は組み合わせが揃わないため、先に送り直してください。",
+		"requires": "snow_04_jupiter_colonize", "target_id": "venus",
+		"allow_early_completion": true,
 		"hint_action": "dispatch", "hint_species": ["photo", "metabolism", "spore"],
 		"check": func() -> bool:
 			var keys: Array = []
@@ -618,6 +648,13 @@ func load_save_state(data: Dictionary) -> void:
 ## 検出できなかった（例：mars_06が収束待ちの間、先に済んだvenus_07が拾われない）。
 ## continueでその項目だけ読み飛ばし、残り全項目を毎回スキャンすることで、分岐を
 ## 独立に進行させる。
+##
+## "allow_early_completion"（venus_07等）：ガイド上はrequiresで後ろに一本化しつつ、
+## プレイヤーが自由操作で先回りして既に条件を満たしていた場合はrequires未達でも
+## 完了扱いにする、という例外。_announce_newly_reachable()側はこのフラグを見ない
+## （requires未達の間は「次はこれをやりましょう」という案内自体は出さない——出すと
+## 一本化した意味が無くなる）ため、ガイド通りに進める人には単線のまま、自発的に
+## 先へ進んだ人だけ黙って追いつく形になる。
 func check_progress() -> void:
 	var advanced := false
 	var completed_one := true
@@ -626,7 +663,8 @@ func check_progress() -> void:
 		for event in CHAIN:
 			if _completed.has(event.id):
 				continue
-			if event.requires != "" and not _completed.has(event.requires):
+			var requires_met: bool = event.requires == "" or _completed.has(event.requires)
+			if not requires_met and not event.get("allow_early_completion", false):
 				continue
 			if not event.check.call():
 				continue

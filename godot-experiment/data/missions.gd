@@ -82,7 +82,15 @@ func _travel_days_from(origin_id: String, target_body: Dictionary) -> int:
 func calc_travel_days(target_body: Dictionary) -> int:
 	return _travel_days_from(calc_travel_origin(target_body), target_body)
 
+## design/gameloop.md「航続距離」。Research.cruising_range_au()（cruising_range技術で
+## 段階的に延伸）を超える天体には調査船・菌の輸送・移民船のいずれも送れない。detail_panel.gd
+## 側もこれを見てボタンを無効化する（Economy.can_afford()と同じ「事前にUIで弾く」パターン）。
+func in_cruising_range(target_body: Dictionary) -> bool:
+	return Bodies.get_distance_from_earth_au(target_body) <= Research.cruising_range_au()
+
 func start_survey(body: Dictionary) -> bool:
+	if not in_cruising_range(body):
+		return false
 	if not Economy.spend_all(SURVEY_COST, SURVEY_METAL_COST, SURVEY_RARE_COST):
 		return false
 	var origin_id := calc_travel_origin(body)
@@ -100,6 +108,8 @@ func start_survey(body: Dictionary) -> bool:
 ## コストは選んだ株数に比例（DISPATCH_COST × 株数）。
 func start_dispatch(body: Dictionary, species_keys: Array, species_labels: Array) -> bool:
 	if species_keys.is_empty():
+		return false
+	if not in_cruising_range(body):
 		return false
 	var count: int = species_keys.size()
 	if not Economy.spend_all(DISPATCH_COST * count, DISPATCH_METAL_COST * count, DISPATCH_RARE_COST * count):
@@ -126,6 +136,8 @@ func start_dispatch(body: Dictionary, species_keys: Array, species_labels: Array
 ## add_population()で目的地に人口を足すだけだったため、地球の人口が全く減らないまま
 ## 無から人口が湧く不具合になっていた。
 func start_migration(body: Dictionary) -> bool:
+	if not in_cruising_range(body):
+		return false
 	var amount: float = Research.population_per_ship()
 	var source_id: String = Habitation.find_migration_source(amount, body.id)
 	if source_id == "":
