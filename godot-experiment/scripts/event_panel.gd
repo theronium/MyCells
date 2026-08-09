@@ -1,21 +1,29 @@
 extends PanelContainer
 
 ## TODO.md「イベント実装（ウィンドウ表示）」のポップアップ側。
-## 画面中央の小さいウィンドウとして、イベント開始時・達成時の両方で表示する。
-## Events側は開始と達成（→次の開始）がほぼ同フレームで連続発火しうるため、
-## 単純に毎回テキストを上書きすると片方が一瞬で消えて見えなくなる。
-## そのためキュー化し、閉じるボタンで1件ずつ確認していく形にする。
-
-## main.gdのイベント一覧メニューボタンに未確認バッジを出すための通知（未処理の
-## キュー件数）。「イベント一覧に未確認数を表示させて光らせる」という要望への対応。
+## アドベンチャーゲーム風に画面下部へドッキングした固定サイズのバーとして、
+## イベント開始時・達成時の両方で表示する。Events側は開始と達成（→次の開始）が
+## ほぼ同フレームで連続発火しうるため、単純に毎回テキストを上書きすると片方が
+## 一瞬で消えて見えなくなる。そのためキュー化し、閉じるボタンで1件ずつ確認していく形にする。
+##
+## 本文は「ナビ」（サポート役のロボットキャラ、説明役）が話す会話形式の吹き出しで表示する。
+## 「主人」（ナビが仕える人間キャラ）はナビの隣に並ぶだけの聞き手で、台詞は持たない
+## （台詞を持たせる場合はevents.gd全イベントの本文を会話形式に書き直す規模の作業になるため、
+## 一旦は見た目のみ）。event.body・celebration_bodyの文言自体は変えず、話者として
+## ナビが読み上げる体で表示するだけ（body_labelの参照先ノードが変わっただけで、
+## _event_body_with_reward()等のテキスト生成ロジックは従来通り）。
+##
+## 以前は画面中央のフローティングウィンドウで、内容量に応じて毎回サイズを再計算していたが
+## （ScrollVBoxの自然な高さを測ってoffset_*を組み直す方式）、下部ドッキングの固定サイズ
+## バーに変えたことで不要になった──ScrollContainerが自身の親（ContentRow）の残り高さを
+## 自動的に埋めるため、はみ出す本文は普通にスクロールするだけで済む（get_viewport_rect()の
+## ヘッドレス時の不正確さを気にする必要もなくなった）。
 signal queue_changed(count: int)
 
 @onready var title_label: Label = $Margin/VBox/Header/Title
 @onready var close_button: Button = $Margin/VBox/Header/CloseButton
-@onready var scroll_content: ScrollContainer = $Margin/VBox/ScrollContent
-@onready var scroll_vbox: VBoxContainer = $Margin/VBox/ScrollContent/ScrollVBox
-@onready var image_rect: TextureRect = $Margin/VBox/ScrollContent/ScrollVBox/Image
-@onready var body_label: Label = $Margin/VBox/ScrollContent/ScrollVBox/Body
+@onready var image_rect: TextureRect = $Margin/VBox/ContentRow/ScrollContent/ScrollVBox/Image
+@onready var body_label: Label = $Margin/VBox/ContentRow/ScrollContent/ScrollVBox/BubbleRow/NaviBubble/NaviBubbleVBox/Body
 
 var _queue: Array = []  # [{title, body, image: Texture2D}]
 
@@ -114,29 +122,10 @@ func _advance() -> void:
 	else:
 		_show_front()
 
-## ScrollContainerは既定では中身の高さを自分の最小サイズに伝えないため（overlay_panel.gd
-## _show_tech_detail()と同じ罠）、中身（ScrollVBox）の自然な高さを都度測ってScrollContentの
-## custom_minimum_size.yに明示反映してから、パネル自身の最小サイズ（＝offset_*に使う半幅・
-## 半高）を取り直す。長文イベント（venus_07等）が固定サイズの箱から溢れて画面外まで
-## はみ出していた実機不具合を修正。celebration_image付きの達成演出も同じ計算式で
-## 自然にサイズが決まるため、以前あった専用定数（NORMAL/CELEBRATION_HALF_EXTENT）は不要になった。
 func _show_front() -> void:
 	title_label.text = _queue[0].title
 	body_label.text = _queue[0].body
 	var image: Texture2D = _queue[0].get("image")
 	image_rect.visible = image != null
 	image_rect.texture = image
-
-	var natural_height: float = scroll_vbox.get_combined_minimum_size().y
-	# ヘッダー・余白ぶんの概算を差し引いた上限。get_viewport_rect()はウィンドウ生成前・
-	# ヘッドレス実行時などに小さすぎる値を返すことがあるため、下限を設けて負値や
-	# 極端に小さいサイズにならないようにする。
-	var max_scroll_height: float = max(get_viewport_rect().size.y * 0.85 - 100.0, 200.0)
-	scroll_content.custom_minimum_size.y = min(natural_height, max_scroll_height)
-
-	var half_extent: Vector2 = get_combined_minimum_size() * 0.5
-	offset_left = -half_extent.x
-	offset_top = -half_extent.y
-	offset_right = half_extent.x
-	offset_bottom = half_extent.y
 	visible = true

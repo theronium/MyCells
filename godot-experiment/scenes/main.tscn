@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=14 format=3]
 
 [ext_resource type="Script" path="res://scenes/main.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/orbit_map.gd" id="2"]
@@ -8,6 +8,9 @@
 [ext_resource type="Script" path="res://scripts/overlay_panel.gd" id="6"]
 [ext_resource type="Script" path="res://scripts/event_panel.gd" id="7"]
 [ext_resource type="Script" path="res://scripts/icon_glyph.gd" id="8"]
+[ext_resource type="Texture2D" path="res://images/master_portrait.png" id="9"]
+[ext_resource type="Texture2D" path="res://images/navi_portrait.png" id="10"]
+[ext_resource type="Script" path="res://scripts/speech_tail.gd" id="11"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_detail_panel"]
 bg_color = Color(0.051, 0.055, 0.122, 0.82)
@@ -20,6 +23,22 @@ corner_radius_top_left = 8
 corner_radius_top_right = 8
 corner_radius_bottom_right = 8
 corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_navi_bubble"]
+bg_color = Color(0.110, 0.120, 0.220, 0.9)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.890, 0.635, 0.302, 0.35)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+content_margin_left = 16
+content_margin_top = 12
+content_margin_right = 16
+content_margin_bottom = 12
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -495,15 +514,15 @@ theme_override_constants/separation = 6
 visible = false
 layout_mode = 1
 anchor_left = 0.5
-anchor_top = 0.5
+anchor_top = 1.0
 anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -200.0
-offset_top = -90.0
-offset_right = 200.0
-offset_bottom = 90.0
+anchor_bottom = 1.0
+offset_left = -440.0
+offset_top = -260.0
+offset_right = 440.0
+offset_bottom = -20.0
 grow_horizontal = 2
-grow_vertical = 2
+grow_vertical = 0
 theme_override_styles/panel = SubResource("StyleBoxFlat_detail_panel")
 script = ExtResource("7")
 
@@ -517,7 +536,6 @@ theme_override_constants/margin_bottom = 16
 [node name="VBox" type="VBoxContainer" parent="EventPanel/Margin"]
 layout_mode = 2
 theme_override_constants/separation = 8
-custom_minimum_size = Vector2(360, 0)
 
 [node name="Header" type="HBoxContainer" parent="EventPanel/Margin/VBox"]
 layout_mode = 2
@@ -532,23 +550,75 @@ theme_override_font_sizes/font_size = 16
 layout_mode = 2
 text = "✕"
 
-[node name="ScrollContent" type="ScrollContainer" parent="EventPanel/Margin/VBox"]
+[node name="ContentRow" type="HBoxContainer" parent="EventPanel/Margin/VBox"]
 layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 12
+
+[node name="MasterPortrait" type="TextureRect" parent="EventPanel/Margin/VBox/ContentRow"]
+custom_minimum_size = Vector2(120, 158)
+layout_mode = 2
+size_flags_vertical = 4
+texture = ExtResource("9")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="ScrollContent" type="ScrollContainer" parent="EventPanel/Margin/VBox/ContentRow"]
+layout_mode = 2
+size_flags_horizontal = 3
 size_flags_vertical = 3
 horizontal_scroll_mode = 0
 
-[node name="ScrollVBox" type="VBoxContainer" parent="EventPanel/Margin/VBox/ScrollContent"]
+[node name="ScrollVBox" type="VBoxContainer" parent="EventPanel/Margin/VBox/ContentRow/ScrollContent"]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 8
 
-[node name="Image" type="TextureRect" parent="EventPanel/Margin/VBox/ScrollContent/ScrollVBox"]
-custom_minimum_size = Vector2(480, 384)
+[node name="Image" type="TextureRect" parent="EventPanel/Margin/VBox/ContentRow/ScrollContent/ScrollVBox"]
+custom_minimum_size = Vector2(260, 160)
 layout_mode = 2
 size_flags_horizontal = 4
 visible = false
 
-[node name="Body" type="Label" parent="EventPanel/Margin/VBox/ScrollContent/ScrollVBox"]
+[node name="BubbleRow" type="HBoxContainer" parent="EventPanel/Margin/VBox/ContentRow/ScrollContent/ScrollVBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 0
+
+[node name="NaviBubble" type="PanelContainer" parent="EventPanel/Margin/VBox/ContentRow/ScrollContent/ScrollVBox/BubbleRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_styles/panel = SubResource("StyleBoxFlat_navi_bubble")
+
+[node name="NaviBubbleVBox" type="VBoxContainer" parent="EventPanel/Margin/VBox/ContentRow/ScrollContent/ScrollVBox/BubbleRow/NaviBubble"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="NaviName" type="Label" parent="EventPanel/Margin/VBox/ContentRow/ScrollContent/ScrollVBox/BubbleRow/NaviBubble/NaviBubbleVBox"]
+layout_mode = 2
+text = "ナビ"
+theme_override_font_sizes/font_size = 12
+theme_override_colors/font_color = Color(0.890, 0.635, 0.302, 1)
+
+[node name="Body" type="Label" parent="EventPanel/Margin/VBox/ContentRow/ScrollContent/ScrollVBox/BubbleRow/NaviBubble/NaviBubbleVBox"]
 custom_minimum_size = Vector2(360, 0)
 layout_mode = 2
+theme_override_constants/line_spacing = 7
 autowrap_mode = 3
+
+[node name="Tail" type="Control" parent="EventPanel/Margin/VBox/ContentRow/ScrollContent/ScrollVBox/BubbleRow"]
+custom_minimum_size = Vector2(14, 26)
+layout_mode = 2
+size_flags_vertical = 4
+script = ExtResource("11")
+fill_color = Color(0.110, 0.120, 0.220, 0.9)
+outline_color = Color(0.890, 0.635, 0.302, 0.35)
+point_right = true
+
+[node name="NaviPortrait" type="TextureRect" parent="EventPanel/Margin/VBox/ContentRow"]
+custom_minimum_size = Vector2(120, 158)
+layout_mode = 2
+size_flags_vertical = 4
+texture = ExtResource("10")
+expand_mode = 1
+stretch_mode = 5

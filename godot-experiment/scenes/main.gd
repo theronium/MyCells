@@ -39,6 +39,14 @@ const SPEED_OPTIONS := [1.0, 10.0, 50.0, 100.0, 200.0, 1000.0, 5000.0]
 var _pending_dispatch_body: Dictionary = {}
 var _pending_mining_body: Dictionary = {}
 
+## イベントウィンドウ（会話）が開いている間、時間経過を止める。orbit_map.gdの
+## speed_multiplierは_process()内でdeltaに掛かるだけの値なので、0.0を渡せば
+## Missions/Research/Habitation/Colonies等の日次処理も含めて完全に止まる
+## （get_tree().paused方式と違い、UI自体の入力処理は止めずに済む）。
+## -1.0は「現在ポーズ中ではない」を表す番兵値（速度0.0自体が正当な値であるため
+## 「0以上なら記録済み」のような判定にはできない）。
+var _speed_before_event_pause: float = -1.0
+
 ## 詳細パネルの裏更新（refresh()）の間隔（実時間・秒）。速度倍率に関わらず一定間隔にする。
 ## date_changed（シミュレーション上の1日経過）に直結させると、高速倍率時は1秒間に
 ## 何十回もパネルを作り直すことになり、中のボタン/リンクがクリックのたびに差し替わって
@@ -254,6 +262,25 @@ func _on_event_queue_changed(count: int) -> void:
 		if _events_glow_tween:
 			_events_glow_tween.kill()
 		_events_button.modulate = Color(1, 1, 1, 1)
+	_update_event_pause(count > 0)
+
+## count>0（キューに未確認イベントがある＝ウィンドウ表示中）になった瞬間に速度を退避して
+## 0へ、count==0（全部読み終えて閉じた）に戻った瞬間に退避しておいた速度へ復元する。
+## キュー内で複数件を連続して読み進める間（countが2→1等に変化する場合）は
+## _speed_before_event_pauseが既に退避済み（-1.0でない）ため何もしない。
+func _update_event_pause(should_pause: bool) -> void:
+	if should_pause:
+		if _speed_before_event_pause >= 0.0:
+			return
+		_speed_before_event_pause = orbit_map.speed_multiplier
+		orbit_map.set_speed_multiplier(0.0)
+		_speed_option.disabled = true
+	else:
+		if _speed_before_event_pause < 0.0:
+			return
+		orbit_map.set_speed_multiplier(_speed_before_event_pause)
+		_speed_before_event_pause = -1.0
+		_speed_option.disabled = false
 
 func _dismiss_speed_hint() -> void:
 	if _speed_hint_dismissed:

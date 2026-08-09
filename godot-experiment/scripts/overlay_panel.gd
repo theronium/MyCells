@@ -698,33 +698,34 @@ func show_credits() -> void:
 
 	_add_label("画像素材")
 	_add_label(
-		"技術ツリー「コスモシェル」の解説画像、および月移民達成時の演出画像は、ChatGPT" +
-		"（OpenAI）で生成した画像を使用しています。",
+		"技術ツリー「コスモシェル」の解説画像、月移民達成時の演出画像、およびイベント" +
+		"ウィンドウの案内役「ナビ」・「主人」のポートレート画像は、ChatGPT（OpenAI）で" +
+		"生成した画像を使用しています。",
 		true
 	)
 	content.add_child(HSeparator.new())
 
 	_add_label("BGM")
-	_add_label(
-		"背景音楽「Eclipse Reborn」（作曲：MFP【Marron Fields Production】、DOVA-SYNDROME）を使用しています。",
-		true
-	)
+	## 設定画面の選曲肢と1対1になるよう、Music.TRACKSを直接参照する（クレジット漏れ防止）。
+	for t in Music.TRACKS:
+		_add_label("背景音楽「%s」（%s）を使用しています。" % [t.title, t.credit], true)
 
 	visible = true
 
-## メニューバーの「設定」から開く。今のところBGM音量のみ（他の設定項目が増えたら
-## ここに行を足していく）。Music.gd側がConfigFile（user://settings.cfg）へ永続化するため、
-## ここではスライダーの表示と値変更の橋渡しだけを行う。
+## メニューバーの「設定」から開く。BGM音量・選曲。Music.gd側がConfigFile
+## （user://settings.cfg）へ永続化するため、ここではUIの表示と値変更の橋渡しだけを行う
+## ――selected_id・volumeはニューゲーム（save_system.gd）とは無関係にプレイヤー環境として
+## 引き継がれる想定（セーブデータではなくuser://直下の設定ファイル）。
 func show_settings() -> void:
 	header_title.text = "⚙️ 設定"
 	_clear_content()
 
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
+	var volume_row := HBoxContainer.new()
+	volume_row.add_theme_constant_override("separation", 12)
 
-	var label := Label.new()
-	label.text = "BGM音量"
-	row.add_child(label)
+	var volume_label := Label.new()
+	volume_label.text = "BGM音量"
+	volume_row.add_child(volume_label)
 
 	var slider := HSlider.new()
 	slider.min_value = 0.0
@@ -732,19 +733,39 @@ func show_settings() -> void:
 	slider.step = 0.01
 	slider.value = Music.volume
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(slider)
+	volume_row.add_child(slider)
 
 	var value_label := Label.new()
 	value_label.text = "%d%%" % roundi(Music.volume * 100.0)
 	value_label.custom_minimum_size = Vector2(48, 0)
-	row.add_child(value_label)
+	volume_row.add_child(value_label)
 
 	slider.value_changed.connect(func(v: float):
 		Music.set_volume(v)
 		value_label.text = "%d%%" % roundi(v * 100.0)
 	)
 
-	content.add_child(row)
+	content.add_child(volume_row)
+
+	var track_row := HBoxContainer.new()
+	track_row.add_theme_constant_override("separation", 12)
+
+	var track_label := Label.new()
+	track_label.text = "BGM選曲"
+	track_row.add_child(track_label)
+
+	var option := OptionButton.new()
+	option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for i in range(Music.TRACKS.size()):
+		option.add_item(Music.TRACKS[i].title, i)
+		if Music.TRACKS[i].id == Music.track_id:
+			option.selected = i
+	option.item_selected.connect(func(index: int):
+		Music.set_track(Music.TRACKS[index].id)
+	)
+	track_row.add_child(option)
+
+	content.add_child(track_row)
 	visible = true
 
 func _purpose_meaning(code: String) -> String:
