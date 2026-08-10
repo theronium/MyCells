@@ -622,3 +622,15 @@ size_flags_vertical = 4
 texture = ExtResource("10")
 expand_mode = 1
 stretch_mode = 5
+
+[node name="RewardLabel" type="Label" parent="EventPanel/Margin/VBox"]
+visible = false
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(0.890, 0.635, 0.302, 1)
+
+[node name="QuitConfirmDialog" type="ConfirmationDialog" parent="."]
+title = "確認"
+dialog_text = "アプリを終了しますか？（未保存の進行状況は失われます）"
+ok_button_text = "終了する"
+cancel_button_text = "キャンセル"

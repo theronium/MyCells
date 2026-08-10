@@ -32,6 +32,10 @@ var search_attempts: Dictionary = {}
 ## body_id -> resource_key -> {remaining: float, total: float, monthly_rate: float}
 ## （発見済みの個別天体側に乗る、実際に稼働中の採掘ストリーム）
 var operations: Dictionary = {}
+## 埋蔵量が尽きて枯渇した直後の[{body_id, resource_key}]。枯渇した月はまだ最後の
+## 取り分（take）をbody側フィールドに反映する必要があるため、その翌月に0へ戻す
+## （monthly_tick()コメント参照）。
+var _pending_reset: Array = []
 
 func reset() -> void:
 	search_attempts = {}
@@ -85,10 +89,37 @@ func discover_and_start(swarm_id: String, resource_key: String) -> Dictionary:
 	operation_started.emit(new_body.id, resource_key)
 	return new_body
 
-## Colonies.monthly_tick()の後・Economy.monthly_tick()の前に呼ぶ想定
-## （既存のbody.eu/metal/rare_metalに加算する、上書きしない）。埋蔵量が尽きた
-## ストリームは自動的に終了する。
+## Colonies.monthly_tick()の後・Economy.monthly_tick()の前に呼ぶ想定。
+##
+## body.eu/metal/rare_metalは「今月分のレート」を表すフィールドで、Economy.
+## monthly_income()等が毎月その値をそのまま合計してtotal_euへ積む（Colonies.
+## monthly_tick()もbody["eu"] = roundi(total_energy)という上書きで同じ規約に従っている）。
+## 以前はここで既存値に加算していたが、採掘専用天体（コロニーを持たないkind=="mining"の
+## 天体）はColonies.monthly_tick()が一切触れない（colonies辞書に存在しないbody_idは
+## 素通りされる）ため、加算した値が翌月以降も一切リセットされず、月を跨ぐたびに
+## 過去の産出まで毎月合計され続けて雪だるま式に増え続ける不具合になっていた
+## （ユーザー報告：「トロヤへの資源採掘調査船の期限が切られずずっとEUを取得し続けて
+## しまう」）。上書きに変えることで「今月分だけ」が正しく反映される。
 func monthly_tick() -> void:
+	## 0.0ではなく「収入が無い」既定状態へ戻す──overlay_panel.gdの収支一覧は
+	## `eu != null`（またはmetal/rare_metalが非ゼロ）の天体を表示対象にしており、0.0を
+	## 代入すると「産出0の採掘場所」として一覧に残り続けてしまう（ユーザー報告：
+	## 「収支一覧に０になった採掘場所が出続けてしまう」）。"eu"はBodies.discover_new_body()
+	## がnullで初期化する規約（Economy.monthly_income()等がdot参照`body.eu`で
+	## `!= null`判定するため、キー自体を消すとdot参照がエラーになる）なのでnullを
+	## 代入する。"metal"/"rare_metal"はそもそも未使用時はキー自体が存在しない規約
+	## （dot参照されている箇所は無く、常に`.get(key, 0)`経由で読まれる）なので、
+	## キーを消して「未使用」状態に戻す。
+	for entry in _pending_reset:
+		var pending_body: Dictionary = Bodies.find_body(entry.body_id)
+		if pending_body.is_empty():
+			continue
+		if entry.resource_key == "eu":
+			pending_body["eu"] = null
+		else:
+			pending_body.erase(entry.resource_key)
+	_pending_reset.clear()
+
 	for body_id in operations.keys().duplicate():
 		var body: Dictionary = Bodies.find_body(body_id)
 		if body.is_empty():
@@ -99,26 +130,30 @@ func monthly_tick() -> void:
 			var op: Dictionary = per_body[resource_key]
 			var take: float = min(float(op.remaining), float(op.monthly_rate))
 			op.remaining = float(op.remaining) - take
-			_add_income(body, resource_key, take)
+			_set_income(body, resource_key, take)
 			if op.remaining <= 0.0:
 				per_body.erase(resource_key)
+				## 枯渇した月の分（take、埋蔵量の最後の残り）はそのまま反映済みなので、
+				## 翌月のtickで0に戻す（このtickでいきなり0にすると最後の取り分が
+				## 表示・加算されないまま消えてしまう）。
+				_pending_reset.append({"body_id": body_id, "resource_key": resource_key})
 				operation_depleted.emit(body_id, resource_key)
 		if per_body.is_empty():
 			operations.erase(body_id)
 
-func _add_income(body: Dictionary, resource_key: String, amount: float) -> void:
+func _set_income(body: Dictionary, resource_key: String, amount: float) -> void:
 	match resource_key:
 		"eu":
-			var current: float = 0.0 if body.get("eu") == null else float(body.eu)
-			body["eu"] = roundi(current + amount)
+			body["eu"] = roundi(amount)
 		"metal":
-			body["metal"] = roundi(float(body.get("metal", 0)) + amount)
+			body["metal"] = roundi(amount)
 		"rare_metal":
-			body["rare_metal"] = roundi(float(body.get("rare_metal", 0)) + amount)
+			body["rare_metal"] = roundi(amount)
 
 func get_save_state() -> Dictionary:
-	return {"search_attempts": search_attempts, "operations": operations}
+	return {"search_attempts": search_attempts, "operations": operations, "pending_reset": _pending_reset}
 
 func load_save_state(data: Dictionary) -> void:
 	search_attempts = data.get("search_attempts", {}).duplicate(true)
 	operations = data.get("operations", {}).duplicate(true)
+	_pending_reset = data.get("pending_reset", []).duplicate(true)

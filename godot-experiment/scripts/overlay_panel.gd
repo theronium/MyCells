@@ -78,6 +78,11 @@ func _add_label(text: String, wrap: bool = false) -> Label:
 	content.add_child(label)
 	return label
 
+## ユーザー指摘：天体からの恒常収入（コロニー産出）と採掘船の一時収入（Mining.gd、
+## DEPLETION_MONTHSで枯渇する）が同じ欄に混ざっていて分かりにくい。欄を分け、
+## Economy.steady_monthly_income()/temporary_monthly_income()（Mining.status_for()の
+## 有無で判定）でどちらの天体かを振り分ける。移民の閾値判定（habitation.gd
+## MIGRATION_MIN_NET_INCOME）も一時収入を除いた方で見るよう変更済み。
 func show_economy() -> void:
 	header_title.text = "収支一覧"
 	_clear_content()
@@ -95,13 +100,33 @@ func show_economy() -> void:
 		int(Economy.total_rare_metal), "+" if Economy.monthly_rare_metal_income() >= 0 else "", int(Economy.monthly_rare_metal_income())
 	])
 	content.add_child(HSeparator.new())
+
+	_add_label("恒常収入（%+d/月・移民の月間収支判定はこちら）" % int(Economy.steady_monthly_income()), true)
+	var shown_steady := false
 	for body in Bodies.all_bodies():
+		if not Mining.status_for(body.id).is_empty():
+			continue
 		var eu = body.get("eu")
 		var metal: float = float(body.get("metal", 0))
 		var rare_metal: float = float(body.get("rare_metal", 0))
 		if eu == null and metal == 0.0 and rare_metal == 0.0:
 			continue
+		shown_steady = true
 		_add_label("%s：%s" % [body.name, _resource_line(eu, metal, rare_metal)])
+	if not shown_steady:
+		_add_label("まだありません。")
+
+	var temp_bodies: Array = []
+	for body in Bodies.all_bodies():
+		if not Mining.status_for(body.id).is_empty():
+			temp_bodies.append(body)
+	if not temp_bodies.is_empty():
+		content.add_child(HSeparator.new())
+		_add_label("一時収入（%+d/月・採掘船。埋蔵量が尽きると自動的に終了します）" % int(Economy.temporary_monthly_income()), true)
+		for body in temp_bodies:
+			_add_label("%s：%s" % [body.name, _resource_line(body.get("eu"), float(body.get("metal", 0)), float(body.get("rare_metal", 0)))])
+
+	content.add_child(HSeparator.new())
 	if upkeep > 0.0:
 		_add_label("施設・ドーム・コスモシェルの維持費合計：-%d/月" % int(upkeep))
 	visible = true
@@ -189,6 +214,9 @@ func show_events() -> void:
 		title_btn.pressed.connect(func(): event_reopen_requested.emit(entry.id))
 		content.add_child(title_btn)
 		_add_label(entry.body, true)
+		var reward_text: String = Events.format_reward(entry.get("reward", {}))
+		if reward_text != "":
+			_add_label("開始時に付与：%s" % reward_text)
 	if shown == 0:
 		_add_label("現在、進行中のイベントはありません。")
 	visible = true

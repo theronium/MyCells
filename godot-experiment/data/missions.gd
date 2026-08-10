@@ -170,6 +170,10 @@ func start_mining(swarm_body: Dictionary, resource_keys: Array) -> bool:
 		return false
 	if not Bodies.is_swarm(swarm_body.id):
 		return false
+	## start_survey()/start_dispatch()/start_migration()と同じ航続距離チェック。ここが
+	## 抜けていたため、航続距離外のトロヤ群等にも採掘船を送れてしまっていた（ユーザー報告）。
+	if not in_cruising_range(swarm_body):
+		return false
 	if not Economy.spend_all(SURVEY_COST, SURVEY_METAL_COST, SURVEY_RARE_COST):
 		return false
 	var best_key: String = resource_keys[0]

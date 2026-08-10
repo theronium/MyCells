@@ -477,8 +477,13 @@ func population_capacity(body_id: String) -> float:
 ## （農場を建てるための追加ドームも含めて）維持費がのしかかるため、赤字ギリギリの
 ## 状態で移民すると資金不足のまま食料不足暴動の猶予期間（FARM_GRACE_PERIOD_MONTHS）を
 ## 迎えてしまう（実際に経済シミュレーションで確認した不具合）。移民先で新たに発生する
-## 維持費もEconomy.net_monthly_eu()（Habitation.total_upkeep()を差し引いた実質収支）に
+## 維持費もEconomy.net_steady_monthly_eu()（Habitation.total_upkeep()を差し引いた実質収支）に
 ## 既に含まれているため、目的地だけを個別に除外して計算する必要はない。
+##
+## net_steady_monthly_eu()（採掘船の一時収入を除いた恒常収入）を見る──ユーザー指摘：
+## 採掘船（Mining.gd、DEPLETION_MONTHSで枯渇する一時収入）の勢いだけでこの閾値を
+## 超えて移民し、採掘が枯渇した後に再び赤字へ戻ると、この安全策の趣旨（移民後も
+## 維持できる収支か）が崩れてしまう。
 const MIGRATION_MIN_NET_INCOME := 400.0
 
 ## research.md「移民実施（ミッションフロー）」：居住区が無ければそもそも移民先として選べない。
@@ -491,6 +496,13 @@ func can_migrate(body_id: String) -> bool:
 ## detail_panel.gd用：移民できない理由を人間の読める文言で返す（送れる場合は空文字列）。
 ## can_migrate()はこれが空かどうかで判定するだけの薄いラッパーにしてある。
 func migration_blocked_reason(body_id: String) -> String:
+	## detail_panel.gdの移民船ボタンはこの関数の戻り値（空文字＝送れる）だけを見て
+	## 有効・無効を判定するため、Missions.start_migration()側の航続距離チェックが
+	## ここに無いと、他の条件が全て満たされていて航続距離だけ外という場合にボタンが
+	## 押せる状態のまま表示され、押しても無言で失敗する（start_migration()が
+	## in_cruising_range()でfalseを返すだけで、船が出ない理由が伝わらない）。
+	if not Missions.in_cruising_range(Bodies.find_body(body_id)):
+		return "航続距離外です"
 	if Research.level_of("migrant_ship") <= 0:
 		return "移民船建造の技術が未開発です"
 	if not has_terasphere_coverage(body_id):
@@ -515,9 +527,9 @@ func migration_blocked_reason(body_id: String) -> String:
 			"・".join(PackedStringArray(missing)),
 			int(Missions.MIGRATE_COST), int(Missions.MIGRATE_METAL_COST), int(Missions.MIGRATE_RARE_COST),
 		]
-	var net_income: float = Economy.net_monthly_eu()
+	var net_income: float = Economy.net_steady_monthly_eu()
 	if net_income < MIGRATION_MIN_NET_INCOME:
-		return "月間収支が+%d EU未満のため移民できません（現在：%+d EU/月）" % [
+		return "恒常収入（採掘船の一時収入を除く）が+%d EU未満のため移民できません（現在：%+d EU/月）" % [
 			int(MIGRATION_MIN_NET_INCOME), int(net_income),
 		]
 	return ""

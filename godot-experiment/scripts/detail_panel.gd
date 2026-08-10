@@ -442,9 +442,18 @@ func _update_mining_section(body: Dictionary) -> void:
 		_mining_button.text = "資源調査採掘船を送る・新規探索（%s）" % _cost_text(
 			Missions.SURVEY_COST, Missions.SURVEY_METAL_COST, Missions.SURVEY_RARE_COST
 		)
-		_mining_button.disabled = not Economy.can_afford(
+		## _update_action_button()のin_range判定（航続距離外は無効化）と同じチェックを
+		## こちらにも入れる。以前はここに無く、Missions.start_mining()側にも同じ判定が
+		## 抜けていたため、航続距離外の群にも採掘船を送れてしまっていた（ユーザー報告）。
+		if not Missions.in_cruising_range(body):
+			_mining_button.text += "（航続距離外）"
+			_mining_button.disabled = true
+		elif not Economy.can_afford(
 			Missions.SURVEY_COST, Missions.SURVEY_METAL_COST, Missions.SURVEY_RARE_COST
-		)
+		):
+			_mining_button.disabled = true
+		else:
+			_mining_button.disabled = false
 	for connection in _mining_button.pressed.get_connections():
 		_mining_button.pressed.disconnect(connection.callable)
 	_mining_button.pressed.connect(func(): request_mining.emit(body))
@@ -1135,6 +1144,13 @@ func _render_list(items: Array, header_format: String) -> void:
 			_discovered_rows.erase(id)
 
 func _discovered_row_kind(item: Dictionary) -> String:
+	## 採掘発見天体（kind=="mining"）は入植も建設もできない一時的な天体で、
+	## _discovered_items_for()の一覧からは除外済み（本文コメント参照）。しかしここは
+	## _update_action_button()が群の生の`discovered`配列を直接見る際にも呼ばれるため、
+	## 除外を通さないと未定着（"dispatch"）と誤判定され、一覧に出ない天体へ「先に菌を
+	## 送ってください」と案内する詰み状態になっていた（ユーザー報告）。
+	if item.get("kind", "") == "mining":
+		return "mining"
 	if _active_mission_for(item.id) != null:
 		return "moving"
 	if Bodies.COLONIZED_STATUSES.has(item.status):

@@ -6,26 +6,50 @@ extends PanelContainer
 ## ほぼ同フレームで連続発火しうるため、単純に毎回テキストを上書きすると片方が
 ## 一瞬で消えて見えなくなる。そのためキュー化し、閉じるボタンで1件ずつ確認していく形にする。
 ##
-## 本文は「ナビ」（サポート役のロボットキャラ、説明役）が話す会話形式の吹き出しで表示する。
-## 「主人」（ナビが仕える人間キャラ）はナビの隣に並ぶだけの聞き手で、台詞は持たない
-## （台詞を持たせる場合はevents.gd全イベントの本文を会話形式に書き直す規模の作業になるため、
-## 一旦は見た目のみ）。event.body・celebration_bodyの文言自体は変えず、話者として
-## ナビが読み上げる体で表示するだけ（body_labelの参照先ノードが変わっただけで、
-## _event_body_with_reward()等のテキスト生成ロジックは従来通り）。
+## 本文は「主人」（ナビが仕える人間キャラ）と「ナビ」（サポート役のロボットキャラ、
+## 説明役）の会話（ターン配列）として表示する。TODO.md「案b着手前の検討事項」に沿い、
+## 各イベントは1ターン以上の`{speaker, text, side}`配列に展開される：
+##   - カスタム会話ファイル（CustomDialogue.get_dialogue()、user://custom_dialogue/）が
+##     優先。無ければevent.dialogue（将来の公式データ用、現状は未使用）、
+##     どちらも無ければevent.bodyをナビ単独の1ターンに自動変換する（後方互換。
+##     既存の全イベントはこの経路のまま今まで通りの見た目になる）。
+## 話者ごとの見た目（名前・ポートレート・既定の配置サイド）はCustomDialogue.
+## get_speaker()のレジストリ（"master"/"navi"がビルトイン）から取る。
+##
+## 画面には常に左右2スロット（MasterPortrait/NaviPortraitの2つのTextureRect。ノード名は
+## 歴史的な名残で、実際は「現在その位置に誰がいるか」を示す汎用スロットとして使う）があり、
+## 会話中の話者は明示的な@side指定→この会話内で既に占有中のサイド→話者レジストリの
+## default_side→"right"、の優先順で左右いずれかに配置される（TODO.md「第三者表示」の
+## ルールそのまま）。吹き出し（NaviBubble）とその三角ポインタ（Tail、speech_tail.gd）も
+## 1組だけ持ち、話者の配置サイドに応じてBubbleRow内の並び順とTail.point_rightを
+## 都度切り替える（両サイド分の吹き出しを二重に持たない）。
 ##
 ## 以前は画面中央のフローティングウィンドウで、内容量に応じて毎回サイズを再計算していたが
 ## （ScrollVBoxの自然な高さを測ってoffset_*を組み直す方式）、下部ドッキングの固定サイズ
-## バーに変えたことで不要になった──ScrollContainerが自身の親（ContentRow）の残り高さを
-## 自動的に埋めるため、はみ出す本文は普通にスクロールするだけで済む（get_viewport_rect()の
-## ヘッドレス時の不正確さを気にする必要もなくなった）。
+## バーに変えたことで不要になった。今回、TODO.md①（長文の自動拡大）対応でサイズ再計算を
+## 一部復活させたが、位置（下部ドッキング）自体は変えず高さの上限判定にのみ
+## get_viewport_rect()を使うため、以前問題になったヘッドレス時の不正確さは実害が無い
+## （多少ズレても上限が前後するだけで、崩れたり例外になったりはしない）。
 signal queue_changed(count: int)
+
+const MIN_PANEL_HEIGHT := 240.0
+const MAX_PANEL_HEIGHT_RATIO := 0.6
 
 @onready var title_label: Label = $Margin/VBox/Header/Title
 @onready var close_button: Button = $Margin/VBox/Header/CloseButton
+@onready var reward_label: Label = $Margin/VBox/RewardLabel
+@onready var master_portrait: TextureRect = $Margin/VBox/ContentRow/MasterPortrait
+@onready var navi_portrait: TextureRect = $Margin/VBox/ContentRow/NaviPortrait
 @onready var image_rect: TextureRect = $Margin/VBox/ContentRow/ScrollContent/ScrollVBox/Image
+@onready var bubble_row: HBoxContainer = $Margin/VBox/ContentRow/ScrollContent/ScrollVBox/BubbleRow
+@onready var bubble: PanelContainer = $Margin/VBox/ContentRow/ScrollContent/ScrollVBox/BubbleRow/NaviBubble
+@onready var speaker_name_label: Label = $Margin/VBox/ContentRow/ScrollContent/ScrollVBox/BubbleRow/NaviBubble/NaviBubbleVBox/NaviName
 @onready var body_label: Label = $Margin/VBox/ContentRow/ScrollContent/ScrollVBox/BubbleRow/NaviBubble/NaviBubbleVBox/Body
+@onready var tail: Control = $Margin/VBox/ContentRow/ScrollContent/ScrollVBox/BubbleRow/Tail
 
-var _queue: Array = []  # [{title, body, image: Texture2D}]
+var _queue: Array = []  # [{title, turns: Array[{speaker, text, side?}], image: Texture2D, reward: Dictionary}]
+var _turn_index: int = 0
+var _slot_occupant: Dictionary = {"left": "master", "right": "navi"}
 
 func _ready() -> void:
 	close_button.pressed.connect(_advance)
@@ -51,48 +75,55 @@ func resync() -> void:
 	visible = false
 	var active: Dictionary = Events.get_active_event()
 	if not active.is_empty():
-		_enqueue(active.title, _event_body_with_reward(active))
+		_enqueue(active.title, _event_turns(active), null, active.get("reward", {}))
 
-## rewardは目標の「開始」と同時に付与される（events.gdファイル冒頭コメント参照）ため、
-## ここで本文に付記する。resync()（ロード直後の再表示）でも同じ関数を使うが、
-## Economy.grant()自体はEvents._rewarded側のガードで初回のみに保たれる──ここは
-## あくまで表示用で、呼ぶたびに再付与されるわけではない。
-func _event_body_with_reward(event: Dictionary) -> String:
-	var body_text: String = event.body
-	var reward: Dictionary = event.get("reward", {})
-	if not reward.is_empty():
-		var parts: Array = ["⚡+%d EU" % int(reward.get("eu", 0.0))]
-		if float(reward.get("metal", 0.0)) > 0.0:
-			parts.append("⛏️+%d" % int(reward.get("metal", 0.0)))
-		if float(reward.get("rare_metal", 0.0)) > 0.0:
-			parts.append("💎+%d" % int(reward.get("rare_metal", 0.0)))
-		body_text += "\n\n開始時に付与：%s" % "・".join(PackedStringArray(parts))
-	return body_text
+## イベントdictから表示用のターン配列を組み立てる。優先順は本文コメント参照。
+func _event_turns(event: Dictionary) -> Array:
+	var custom: Array = CustomDialogue.get_dialogue(event.get("id", ""))
+	if not custom.is_empty():
+		return custom
+	var authored: Array = event.get("dialogue", [])
+	if not authored.is_empty():
+		return authored
+	return [{"speaker": "navi", "text": event.body}]
+
+func _single_turn(speaker: String, text: String) -> Array:
+	return [{"speaker": speaker, "text": text}]
 
 func _on_event_started(event: Dictionary) -> void:
-	_enqueue(event.title, _event_body_with_reward(event))
+	_enqueue(event.title, _event_turns(event), null, event.get("reward", {}))
 
 ## Events.event_became_reachable用：_active_idに選ばれず背景で進行中になっただけの
 ## イベント（mars_06_terraform_complete等）も、一度は必ずウィンドウで知らせる。
 func _on_event_became_reachable(event: Dictionary) -> void:
-	_enqueue(event.title, _event_body_with_reward(event))
+	_enqueue(event.title, _event_turns(event), null, event.get("reward", {}))
 
 ## overlay_panel.gd「イベント一覧」用：一覧の項目をクリックしたときに、そのイベントの
 ## 本文をもう一度ウィンドウ表示する。達成演出（celebration_image/body）は完了通知
 ## 専用の演出なのでここでは使わない──「読み返したい」という単純な再表示要求のため、
-## 通常表示（_event_body_with_reward()、reward付記込み）のまま出す。
+## 通常表示のまま出す。
 func show_event(event_id: String) -> void:
 	var event: Dictionary = Events.get_event(event_id)
 	if event.is_empty():
 		return
-	_enqueue(event.title, _event_body_with_reward(event))
+	_enqueue(event.title, _event_turns(event), null, event.get("reward", {}))
+
+## main.gd _check_speed_nudge()用：Events.CHAINとは無関係な一度きりの案内（右上の
+## スピード調整に気付かないまま待ち続けるプレイヤーへの対応、ユーザー指摘
+## 2026-08-10）。_on_riot_started()/_on_chain_completed()と同じ、CHAIN外からの
+## アドホックなキュー追加。
+func show_speed_hint() -> void:
+	_enqueue("ヒント：時間の進め方", [
+		{"speaker": "navi", "text": "移動や採掘には数日〜数十日かかります。待つ間は、右上のスピード調整（現在x1）を上げると時間の流れを速められます。"},
+		{"speaker": "navi", "text": "試しに「x10」を選んでみましょう。"},
+	])
 
 func _on_event_completed(event_id: String) -> void:
 	var event: Dictionary = Events.get_event(event_id)
 	var image_path: String = event.get("celebration_image", "")
 	var image: Texture2D = load(image_path) if image_path != "" else null
 	var body: String = event.get("celebration_body", "目標を達成しました。")
-	_enqueue("達成：%s" % event.get("title", ""), body, image)
+	_enqueue("達成：%s" % event.get("title", ""), _single_turn("navi", body), image)
 
 ## Habitation.riot_started用：暴動発生の瞬間に通知する（design/habitation.md「暴動
 ## イベント」）。detail_panel.gdの警告表示は該当天体を開いていないと気付けない、という
@@ -102,30 +133,129 @@ func _on_riot_started(body_id: String, reason: String) -> void:
 	var body_name: String = Bodies.find_body(body_id).get("name", body_id)
 	var headline: String = String(Habitation.RIOT_REASON_TEXT.get(reason, "")) % body_name
 	var guidance: String = String(Habitation.RIOT_GUIDANCE_TEXT.get(reason, ""))
-	_enqueue("暴動発生：%s" % body_name, "%s\n\n%s" % [headline, guidance])
+	_enqueue("暴動発生：%s" % body_name, _single_turn("navi", "%s\n\n%s" % [headline, guidance]))
 
 func _on_chain_completed() -> void:
-	_enqueue("チュートリアル完了", "基本操作はここまでです。恒星系マップを自由に探索してみましょう。")
+	_enqueue("チュートリアル完了", _single_turn("navi", "基本操作はここまでです。恒星系マップを自由に探索してみましょう。"))
 
-func _enqueue(title: String, body: String, image: Texture2D = null) -> void:
-	_queue.append({"title": title, "body": body, "image": image})
+func _enqueue(title: String, turns: Array, image: Texture2D = null, reward: Dictionary = {}) -> void:
+	_queue.append({"title": title, "turns": turns, "image": image, "reward": reward})
 	queue_changed.emit(_queue.size())
 	if not visible:
 		_show_front()
 
+## 閉じるボタン用。同じイベントの残りターンがあれば1ターン進め、無ければキューの
+## 先頭を消化して次のイベントへ進む（無ければ非表示）。
 func _advance() -> void:
-	if not _queue.is_empty():
-		_queue.pop_front()
+	if _queue.is_empty():
+		return
+	_turn_index += 1
+	if _turn_index < _queue[0].turns.size():
+		_show_turn()
+		return
+	_queue.pop_front()
 	queue_changed.emit(_queue.size())
 	if _queue.is_empty():
 		visible = false
 	else:
 		_show_front()
 
+## キュー先頭が新しく表に出た瞬間の初期化。会話ごとに配置サイドの占有状態を
+## 主人＝左・ナビ＝右にリセットする（TODO.md「第三者表示」：主人・ナビは常時在席の
+## 既定キャストで、台詞が無いターンでもポートレートは表示され続ける）。
 func _show_front() -> void:
-	title_label.text = _queue[0].title
-	body_label.text = _queue[0].body
-	var image: Texture2D = _queue[0].get("image")
+	var entry: Dictionary = _queue[0]
+	title_label.text = entry.title
+	var image: Texture2D = entry.get("image")
 	image_rect.visible = image != null
 	image_rect.texture = image
+	var reward_text: String = Events.format_reward(entry.get("reward", {}))
+	reward_label.visible = reward_text != ""
+	reward_label.text = "開始時に付与：%s" % reward_text if reward_text != "" else ""
+	_slot_occupant = {"left": "master", "right": "navi"}
+	_turn_index = 0
 	visible = true
+	_show_turn()
+
+func _show_turn() -> void:
+	var turn: Dictionary = _queue[0].turns[_turn_index]
+	var speaker_id: String = turn.get("speaker", "navi")
+	var speaker: Dictionary = CustomDialogue.get_speaker(speaker_id)
+	var side: String = _resolve_side(speaker_id, turn.get("side", ""), speaker.get("side", "right"))
+	_slot_occupant[side] = speaker_id
+	_refresh_portraits()
+	speaker_name_label.text = speaker.get("name", speaker_id)
+	body_label.text = _format_for_display(turn.get("text", ""))
+	_apply_bubble_side(side)
+	_resize_panel()
+	_update_close_button()
+
+## ✕（閉じる）をターン送りにも使い回すと、まだ続きがあるのに「閉じる」アイコンを
+## 押させる形になり分かりにくい（ユーザー指摘）。このボタンが押されたときに実際に
+## 起きること（次のターンへ進むだけか、本当に閉じるか）に応じて見た目を変える──
+## 続きがある間は「▷ 次」、本当に最後（このイベントの最終ターンかつキューにこれ以外
+## 残っていない）まで来たら「✕」にする。ボタンの押下ハンドラ（_advance()）自体は
+## 変更しない。
+func _update_close_button() -> void:
+	var has_more: bool = _turn_index + 1 < _queue[0].turns.size() or _queue.size() > 1
+	close_button.text = "▷ 次" if has_more else "✕"
+
+## 配置サイドの決定（TODO.md「第三者表示」のルール）：①ターン側の明示指定→
+## ②この会話内で既にそのidが占有中のサイド→③話者レジストリのdefault_side→④"right"。
+## 句点（。）ごとに改行を入れる。既存イベント本文（events.gd）の大半は単一の長文
+## （句点はあっても改行が無い）で書かれており、会話の吹き出しとしては読みにくい
+## （指摘：「会話ベースの書き方になっていない」）。events.gd・カスタム会話ファイル
+## 側のテキストは書き換えず、表示直前にここで句点の直後へ改行を差し込む（続き行
+## 機能で既に改行済みの箇所は二重改行にならないよう詰める）。
+func _format_for_display(text: String) -> String:
+	var formatted: String = text.replace("。", "。\n")
+	while formatted.find("\n\n") != -1:
+		formatted = formatted.replace("\n\n", "\n")
+	return formatted.strip_edges()
+
+func _resolve_side(speaker_id: String, explicit_side: String, default_side: String) -> String:
+	if explicit_side == "left" or explicit_side == "right":
+		return explicit_side
+	for side in _slot_occupant:
+		if _slot_occupant[side] == speaker_id:
+			return side
+	return default_side if (default_side == "left" or default_side == "right") else "right"
+
+func _refresh_portraits() -> void:
+	master_portrait.texture = _load_portrait(_slot_occupant.get("left", "master"))
+	navi_portrait.texture = _load_portrait(_slot_occupant.get("right", "navi"))
+
+func _load_portrait(speaker_id: String) -> Texture2D:
+	var path: String = CustomDialogue.get_speaker(speaker_id).get("portrait", "")
+	return load(path) if path != "" else null
+
+## 話者が左スロットなら[Tail, Bubble]（Tailは左向き＝point_right=false）、
+## 右スロットなら[Bubble, Tail]（Tailは右向き）にBubbleRowの子順を組み直す。
+func _apply_bubble_side(side: String) -> void:
+	tail.point_right = (side == "right")
+	## point_rightはただの@exportで専用のsetterを持たないため、代入しただけでは
+	## _draw()が再実行されない（サイズが変わらないmove_child()だけでは再描画が
+	## 走らず、切り替え後も直前の形の三角がそのまま残って見える不具合があった）。
+	## 明示的にqueue_redraw()を呼んで反映させる。
+	tail.queue_redraw()
+	if side == "left":
+		bubble_row.move_child(tail, 0)
+	else:
+		bubble_row.move_child(bubble, 0)
+
+## TODO.md①：ターンの内容量に対してパネルの高さが合っていない問題への対応。
+## Bodyラベルの折り返し済み最小高さ（overlay_panel.gd _show_tech_detail()と同じ
+## get_combined_minimum_size()の手法）を測り、既存の固定高さ(240px)を下限、画面高の
+## 60%を上限にして、その間で必要なぶんだけ上方向に伸ばす（offset_bottomは常に-20の
+## ままなので、下部ドッキングの位置自体は変わらない）。上限を超えた分はScrollContainer
+## のスクロールにそのまま任せる。chrome（ヘッダー・ポートレート名・余白等の概算）は
+## 厳密な計測ではなく実用上の近似値。
+func _resize_panel() -> void:
+	var needed: float = body_label.get_combined_minimum_size().y
+	var chrome: float = 130.0
+	if reward_label.visible:
+		chrome += reward_label.get_combined_minimum_size().y + 6.0
+	if image_rect.visible:
+		chrome += image_rect.custom_minimum_size.y + 8.0
+	var target: float = clamp(needed + chrome, MIN_PANEL_HEIGHT, get_viewport_rect().size.y * MAX_PANEL_HEIGHT_RATIO)
+	offset_top = -target

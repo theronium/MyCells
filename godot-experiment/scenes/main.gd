@@ -13,6 +13,7 @@ extends Control
 @onready var federation_label: Label = $VBoxRoot/HUD/VBox/HBox/FederationLabel
 @onready var overlay = $Overlay
 @onready var event_panel = $EventPanel
+@onready var _quit_confirm_dialog: ConfirmationDialog = $QuitConfirmDialog
 
 @onready var _speed_option: OptionButton = $VBoxRoot/HUD/VBox/HBox/SpeedOption
 @onready var _speed_hint_label: Label = $VBoxRoot/HUD/VBox/HBox/SpeedHintLabel
@@ -61,6 +62,13 @@ var _detail_refresh_timer := 0.0
 var _speed_hint_dismissed := false
 var _speed_glow_tween: Tween
 
+## ユーザー指摘（2026-08-10）：上記の光らせるだけの誘導では気付かないプレイヤーが
+## いるため、最初のミッション（tutorial_01の代謝株派遣、10日）の3日目（残り7日）に
+## なってもまだ速度を変えていない場合、event_panel.gdのウィンドウで明示的に
+## 一度だけ案内する。_speed_hint_dismissedと同じ「一度でも変えたら以後出さない」
+## 判定を共有する。
+var _speed_nudge_shown := false
+
 ## event_panel.gdのキューに未確認（未クローズ）のポップアップが溜まっている間、
 ## メニューの「イベント」ボタンに件数を表示して光らせる（_update_speed_hint()と同じ
 ## Tween方式）。「イベント一覧に未確認数を表示させて光らせる」という要望への対応。
@@ -72,6 +80,13 @@ func _ready() -> void:
 			_history_button, _save_button, _load_button, _help_button, _credits_button,
 			_settings_button, _back_button]:
 		UiStyle.style_link(link)
+
+	## ユーザー指摘（2026-08-10）：HUDのSpeedOptionが右上（HBoxのSpacerで押し出された
+	## 最右）に置かれているため、OSウィンドウの✕（閉じる）ボタンと近く、誤って
+	## アプリを終了してしまうことがある。デフォルトの「閉じるボタン即終了」を止め、
+	## 確認ダイアログを経由させる（_notification()のNOTIFICATION_WM_CLOSE_REQUEST参照）。
+	get_tree().set_auto_accept_quit(false)
+	_quit_confirm_dialog.confirmed.connect(get_tree().quit)
 
 	orbit_map.body_selected.connect(_on_body_selected)
 	orbit_map.date_changed.connect(_on_date_changed)
@@ -210,6 +225,12 @@ func _update_objective_label() -> void:
 	objective_label.visible = text != ""
 	objective_label.text = "目標：%s" % text
 
+## set_auto_accept_quit(false)（_ready()参照）により、OSウィンドウの✕やAlt+F4等の
+## 終了リクエストはこれ経由になる（即終了せず、確認ダイアログを出す）。
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_quit_confirm_dialog.popup_centered()
+
 func _on_body_selected(body: Dictionary) -> void:
 	# 天体を新しく選び直したときだけ、閉じていたパネルを再オープンする
 	# （refresh()による日次の裏更新では閉じた状態を維持する）
@@ -218,6 +239,7 @@ func _on_body_selected(body: Dictionary) -> void:
 
 func _on_date_changed(year: int, month: int, day: int) -> void:
 	month_label.text = "%d年%d月%d日目" % [year, month, day]
+	_check_speed_nudge()
 	# 詳細パネルの再描画は_process()側で実時間ベースに間引いて行う（DETAIL_REFRESH_INTERVAL参照）。
 	# ここではやらない（速度倍率に比例して呼ばれる頻度が跳ね上がってしまうため）。
 
@@ -287,6 +309,19 @@ func _dismiss_speed_hint() -> void:
 		return
 	_speed_hint_dismissed = true
 	_update_speed_hint()
+
+## _on_date_changed()から毎日呼ばれる。tutorial_01の代謝株派遣（chronosへのdispatch、
+## 10日）が3日経過（残り7日）してもまだ一度も速度を変えていなければ、
+## event_panel.gdのウィンドウで一度だけ明示的に案内する。
+func _check_speed_nudge() -> void:
+	if _speed_nudge_shown or _speed_hint_dismissed:
+		return
+	for m in Missions.active:
+		if m.kind == "dispatch" and m.target_id == "chronos" and "metabolism" in m.species_keys:
+			if m.total_days - m.days_left >= 3:
+				_speed_nudge_shown = true
+				event_panel.show_speed_hint()
+			return
 
 func _on_request_survey(body: Dictionary) -> void:
 	if Missions.start_survey(body):

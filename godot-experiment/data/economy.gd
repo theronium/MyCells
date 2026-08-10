@@ -91,6 +91,34 @@ func monthly_income() -> float:
 			sum += float(body.eu)
 	return sum
 
+## ユーザー指摘：収支一覧で天体からの恒常収入と採掘船の一時収入（Mining.gd、
+## DEPLETION_MONTHSで枯渇する）が同じ欄に混ざっていて分かりにくい。加えて、
+## Habitation.migration_blocked_reason()の月間収支チェックがこの一時収入込みの
+## net_monthly_eu()を見ていたため、採掘の勢いだけで閾値を超えて移民し、採掘が
+## 枯渇した後に再び赤字へ戻る恐れがあった（移民の閾値は「移民後も続く」収入で
+## 判定すべき、という安全策の趣旨に合わせる）。Mining.status_for(body.id)が
+## 空でない天体＝採掘が稼働中の天体を「一時収入」、それ以外を「恒常収入」とする。
+func steady_monthly_income() -> float:
+	var sum: float = 0.0
+	for body in Bodies.all_bodies():
+		if body.eu == null or not Mining.status_for(body.id).is_empty():
+			continue
+		sum += float(body.eu)
+	return sum
+
+func temporary_monthly_income() -> float:
+	var sum: float = 0.0
+	for body in Bodies.all_bodies():
+		if body.eu == null or Mining.status_for(body.id).is_empty():
+			continue
+		sum += float(body.eu)
+	return sum
+
+## Habitation.migration_blocked_reason()用。一時収入（採掘）を除いた実質収支
+## （steady_monthly_income()参照）。
+func net_steady_monthly_eu() -> float:
+	return steady_monthly_income() - Habitation.total_upkeep()
+
 func monthly_metal_income() -> float:
 	var sum: float = 0.0
 	for body in Bodies.all_bodies():
