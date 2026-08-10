@@ -117,7 +117,13 @@ func _ready() -> void:
 	_help_button.pressed.connect(overlay.show_help)
 	_credits_button.pressed.connect(overlay.show_credits)
 	_settings_button.pressed.connect(overlay.show_settings)
-	_back_button.pressed.connect(orbit_map.show_system_view)
+	## 衛星ビューで開いていた詳細パネルを引き継いで太陽系マップに戻ると、戻り先とは
+	## 無関係な内容が残ったまま表示され続ける（ユーザー指摘、orbit_map.gd
+	## _moon_view_parent_idのコメント参照）。ここで明示的に閉じる。
+	_back_button.pressed.connect(func():
+		detail_panel.visible = false
+		orbit_map.show_system_view()
+	)
 
 	detail_panel.request_survey.connect(_on_request_survey)
 	detail_panel.request_dispatch.connect(_on_request_dispatch)
@@ -132,6 +138,7 @@ func _ready() -> void:
 	overlay.new_game_requested.connect(_on_new_game_requested)
 	overlay.event_reopen_requested.connect(event_panel.show_event)
 	event_panel.queue_changed.connect(_on_event_queue_changed)
+	event_panel.event_shown.connect(func(): detail_panel.visible = false)
 
 	Missions.mission_completed.connect(_on_mission_completed)
 	# _on_mission_completed()末尾のEvents.check_progress()はミッション完了駆動のイベント用。

@@ -120,7 +120,14 @@ func _process(delta: float) -> void:
 
 ## ---- ビュー管理 ----
 
-var _return_to_id: String = ""  # 衛星ビューから戻った時に再選択する天体id
+## 衛星ビュー表示中の中心天体id（_center_is_planetのアイコン判定専用、show_moon_view()参照）。
+## 以前はこれをshow_system_view()の再選択にも共用していたが、ユーザー指摘（2026-08-10）：
+## 衛星ビューから戻るたびに元の惑星が再選択され詳細パネルが開くのは、行き先がほぼ別天体に
+## 変わる（イベント開始時も同様、event_panel.gd event_shown参照）ため邪魔になる。
+## ロード直後の選択復元（_reload_select_id）とは別の変数に分離した。
+var _moon_view_parent_id: String = ""
+## ロード直後にだけ、保存されていた選択天体を再選択するためのid（select_body_after_reload()参照）。
+var _reload_select_id: String = ""
 
 func show_system_view() -> void:
 	_clear_view()
@@ -129,12 +136,13 @@ func show_system_view() -> void:
 		_add_body(body)
 	print("[orbit_map] system view ready. dots=", _dots.size())
 	view_changed.emit("太陽系マップ", false)
-	# 新規ゲーム・起動直後は何も選択しない（誤って最初の点＝水星に調査船を送ってしまう
-	# 事故を防ぐため）。_return_to_idがある場合のみ、衛星ビューやロードから戻った先を
-	# 選び直す。
-	if _return_to_id != "":
-		select_body(_return_to_id)
-		_return_to_id = ""
+	# 新規ゲーム・起動直後・衛星ビューから戻った時は何も選択しない（誤って最初の点＝水星に
+	# 調査船を送ってしまう事故を防ぐため。衛星ビューから戻った場合を選択無しにする理由は
+	# 上記_moon_view_parent_idのコメント参照）。_reload_select_idがある場合（ロード直後）
+	# のみ選び直す。
+	if _reload_select_id != "":
+		select_body(_reload_select_id)
+		_reload_select_id = ""
 	_refresh_event_target_marker()
 	queue_redraw()
 
@@ -144,7 +152,7 @@ func show_moon_view(planet_id: String) -> void:
 		return
 	_clear_view()
 	_center_is_planet = true
-	_return_to_id = planet_id
+	_moon_view_parent_id = planet_id
 	var layout: Dictionary = Bodies.MOON_LAYOUT.get(planet_id, {})
 	# 馬蹄型軌道ペアの2天体は通常のレイアウトループから除外し、_add_horseshoe_pair()で
 	# 専用に描画する（固定半径・固定公転ではなく角度差が振動するため）。
@@ -368,8 +376,8 @@ func _dot_icon_for(body: Dictionary) -> String:
 	if body.id == "saturn":
 		return PLANET_ICON
 	## 衛星ビューの中心（今見ている惑星本体）は、周囲を回る衛星と違い惑星そのものなので
-	## 通常のglobe/planetアイコン扱いにする（_return_to_idが今のビューの中心天体id）。
-	if _center_is_planet and body.id != _return_to_id:
+	## 通常のglobe/planetアイコン扱いにする（_moon_view_parent_idが今のビューの中心天体id）。
+	if _center_is_planet and body.id != _moon_view_parent_id:
 		return MOON_ICON
 	if Bodies.is_swarm(body.id):
 		return ROCK_ICON
@@ -470,10 +478,9 @@ func get_dots() -> Array:
 func get_selected_id() -> String:
 	return _selected_id
 
-## ロード直後、show_system_view()にこのidを選ばせたい場合に呼ぶ
-## （_return_to_idの仕組みをそのまま流用する）。
+## ロード直後、show_system_view()にこのidを選ばせたい場合に呼ぶ。
 func select_body_after_reload(id: String) -> void:
-	_return_to_id = id
+	_reload_select_id = id
 
 ## save_system.gd用。経過日数はここ（シーン側）にしか無く、SaveSystem（オートロード）から
 ## 直接触れないため、main.gdが橋渡しする。

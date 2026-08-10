@@ -31,6 +31,10 @@ extends PanelContainer
 ## get_viewport_rect()を使うため、以前問題になったヘッドレス時の不正確さは実害が無い
 ## （多少ズレても上限が前後するだけで、崩れたり例外になったりはしない）。
 signal queue_changed(count: int)
+## main.gd用：新しいイベント（キュー先頭）が表に出た瞬間に発火する。ユーザー指摘
+## （2026-08-10）：イベント開始時はほとんどの場合、対象天体が今開いている詳細パネルの
+## 天体と変わる（衛星⇄惑星の行き来も発生する）ため、詳細パネルを一旦閉じておきたい。
+signal event_shown()
 
 const MIN_PANEL_HEIGHT := 240.0
 const MAX_PANEL_HEIGHT_RATIO := 0.6
@@ -164,6 +168,7 @@ func _advance() -> void:
 ## 主人＝左・ナビ＝右にリセットする（TODO.md「第三者表示」：主人・ナビは常時在席の
 ## 既定キャストで、台詞が無いターンでもポートレートは表示され続ける）。
 func _show_front() -> void:
+	event_shown.emit()
 	var entry: Dictionary = _queue[0]
 	title_label.text = entry.title
 	var image: Texture2D = entry.get("image")
