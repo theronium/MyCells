@@ -581,6 +581,31 @@ static func get_distance_from_earth_au(body: Dictionary) -> float:
 	var semi_major_au: float = pow(get_orbit_months(body) / 12.0, 2.0 / 3.0)
 	return abs(semi_major_au - 1.0)
 
+## get_distance_au()専用の内部ヘルパー：太陽からの軌道半径（AU）の近似値。トロヤ群は
+## 正確には母天体と同じ半径・別角度（get_distance_from_earth_au()の特例値参照）だが、
+## 母天体以外を出発点にした距離計算では実際の角度データを持たないため、母天体と同じ
+## 半径として近似する（既存のorbit_months準拠の距離計算と同じ「目安」の精度水準）。
+static func _orbit_radius_au(body: Dictionary) -> float:
+	if body.id == "chronos" or body.id == "earth_trojans":
+		return 1.0
+	if body.id == "jupiter_trojans":
+		return _orbit_radius_au(find_body("jupiter"))
+	if body.has("host_id"):
+		return _orbit_radius_au(find_body(body.host_id))
+	return pow(get_orbit_months(body) / 12.0, 2.0 / 3.0)
+
+## 天体間の実距離（AU、最接近時の目安）。missions.gd in_cruising_range()が、造船所が
+## あればそこを出発点として航続距離を判定する（design/gameloop.md「航続距離」、
+## design/habitation.md「造船所と出発点」）ために使う一般化版──「造船所の意味を
+## 考えれば、そこからの航続距離とみなすべき」というユーザー指摘（2026-08-10）への対応。
+## from_bodyが地球（chronos）の場合は既存のget_distance_from_earth_au()（月・トロヤ群の
+## 実測値による特例込み）へそのまま委譲し、従来どおりの数値を返す（造船所が無い場合の
+## 挙動を一切変えない）。地球以外が出発点の場合は_orbit_radius_au()の差で近似する。
+static func get_distance_au(from_body: Dictionary, to_body: Dictionary) -> float:
+	if from_body.id == "chronos":
+		return get_distance_from_earth_au(to_body)
+	return abs(_orbit_radius_au(from_body) - _orbit_radius_au(to_body))
+
 ## Research「菌強化」Lv3のスノーライン以遠ボーナス判定に使う。
 static func is_beyond_snow_line(body: Dictionary) -> bool:
 	return get_orbit_radius(body) > SNOW_LINE_RADIUS

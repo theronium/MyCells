@@ -83,4 +83,8 @@ static func effective_compatibility(body: Dictionary, strain: Dictionary, entry:
 	# 「実用的な生息が可能になる」を表現する（Lv1・Lv2未達なら倍率1.0で無効）。
 	if Bodies.is_beyond_snow_line(body):
 		result *= Research.snow_line_bonus_multiplier()
+		# 光熱反射メガストラクチャー（habitation.md「光熱反射メガストラクチャー」）：
+		# この天体を照射先に選んだ反射制御装置があれば追加ボーナス。テラスフィアと同じく
+		# 天体のaxes自体は書き換えず、施設側が倍率として提供する。
+		result *= Habitation.thermal_reflector_bonus(body.get("id", ""))
 	return clamp(result, 0.0, 1.0)

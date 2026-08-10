@@ -83,10 +83,22 @@ func calc_travel_days(target_body: Dictionary) -> int:
 	return _travel_days_from(calc_travel_origin(target_body), target_body)
 
 ## design/gameloop.md「航続距離」。Research.cruising_range_au()（cruising_range技術で
-## 段階的に延伸）を超える天体には調査船・菌の輸送・移民船のいずれも送れない。detail_panel.gd
-## 側もこれを見てボタンを無効化する（Economy.can_afford()と同じ「事前にUIで弾く」パターン）。
-func in_cruising_range(target_body: Dictionary) -> bool:
-	return Bodies.get_distance_from_earth_au(target_body) <= Research.cruising_range_au()
+## 段階的に延伸）を超える天体には調査船・菌の輸送・移民船のいずれも送れない。判定基準は
+## 常に地球からの距離ではなく、calc_travel_origin()と同じ出発点（造船所があればそこ、
+## 無ければ地球）からの距離にする──「造船所の意味を考えれば、そこからの航続距離と
+## みなすべき」というユーザー指摘（2026-08-10）への対応。造船所が無ければ従来どおり
+## 地球からの距離のまま変わらない。detail_panel.gd側もこれを見てボタンを無効化する
+## （Economy.can_afford()と同じ「事前にUIで弾く」パターン）。
+##
+## from_idを渡すと、calc_travel_origin()（目的地に最も近い造船所を探す）を使わず、
+## その天体を出発点として固定した距離で判定する。移民船（start_migration()）専用──
+## 移民船が運ぶのは実在する人口（find_migration_source()が選んだ天体）であり、調査船・
+## 菌の輸送のように「どこの拠点からでも積み出せる」荷物ではないため、行き先に近い
+## 他天体の造船所を経由して瞬間移動したかのような判定にはできない（ユーザー指摘
+## 2026-08-11：「木星の造船所から一気に人を送れてしまうのはおかしい」）。
+func in_cruising_range(target_body: Dictionary, from_id: String = "") -> bool:
+	var origin_body: Dictionary = Bodies.find_body(from_id) if from_id != "" else Bodies.find_body(calc_travel_origin(target_body))
+	return Bodies.get_distance_au(origin_body, target_body) <= Research.cruising_range_au()
 
 func start_survey(body: Dictionary) -> bool:
 	if not in_cruising_range(body):
@@ -136,16 +148,20 @@ func start_dispatch(body: Dictionary, species_keys: Array, species_labels: Array
 ## add_population()で目的地に人口を足すだけだったため、地球の人口が全く減らないまま
 ## 無から人口が湧く不具合になっていた。
 func start_migration(body: Dictionary) -> bool:
-	if not in_cruising_range(body):
-		return false
+	## 航続距離判定より先にsource_idを決める必要がある（in_cruising_range()のfrom_id用）。
+	## 移民船は実在する人口を運ぶため、行き先に近い他天体の造船所を経由して瞬間移動した
+	## かのような判定にはできない（ユーザー指摘2026-08-11：「木星の造船所から一気に人を
+	## 送れてしまうのはおかしい」）──in_cruising_range()のfrom_id引数のコメント参照。
 	var amount: float = Research.population_per_ship()
 	var source_id: String = Habitation.find_migration_source(amount, body.id)
 	if source_id == "":
 		return false
+	if not in_cruising_range(body, source_id):
+		return false
 	if not Economy.spend_all(MIGRATE_COST, MIGRATE_METAL_COST, MIGRATE_RARE_COST):
 		return false
 	Habitation.remove_population(source_id, amount)
-	var origin_id := calc_travel_origin(body)
+	var origin_id := source_id
 	var days := _travel_days_from(origin_id, body)
 	active.append({
 		"uid": _next_uid, "target_id": body.id, "target_name": body.name, "kind": "migrate",

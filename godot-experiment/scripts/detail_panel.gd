@@ -297,6 +297,16 @@ func _update_action_button(body: Dictionary) -> void:
 		action_button.text = "菌を送る（1株あたり%s・%d日）" % [
 			dispatch_cost, Missions.calc_travel_days(body)
 		]
+		## has_moons=trueの天体（木星等）はexplored=trueが初期値のため、上のsurvey分岐
+		## （in_range判定込み）を素通りしてここへ直接来る。ここでも航続距離チェックが
+		## 抜けていたため、航続距離開発中でも木星へ菌を送れてしまっていた（ユーザー報告
+		## 2026-08-11）。Missions.start_dispatch()自体はin_cruising_range()で弾くため
+		## 実際に届くことは無いが、ボタンが有効なまま押せてしまうのは「押しても無言で
+		## 何も起きない」既知の悪いパターン（このファイル・overlay_panel.gdの他所と同じ
+		## 理由）だったため、ここでも事前に弾く。
+		if not in_range:
+			action_button.text += "（航続距離外）"
+			action_button.disabled = true
 		action_button.visible = true
 		_bind_action(request_dispatch)
 	else:
@@ -304,6 +314,9 @@ func _update_action_button(body: Dictionary) -> void:
 		action_button.text = "増援を送る（1株あたり%s・%d日）" % [
 			dispatch_cost, Missions.calc_travel_days(body)
 		]
+		if not in_range:
+			action_button.text += "（航続距離外）"
+			action_button.disabled = true
 		action_button.visible = true
 		_bind_action(request_dispatch)
 
@@ -804,6 +817,11 @@ const FACILITY_ICON := {
 	"comm_relay": "",   # cell_tower
 	"shipyard": "",     # anchor
 	"parliament": "",   # account_balance
+	## 光熱反射メガストラクチャー用の専用グリフは未選定（PUAコードポイントを未検証で
+	## 書き込むと文字化けの恐れがあるため、reference-godot-executable「Material Symbols
+	## アイコンフォントの罠」参照）。空文字のまま無地バッジで表示する。
+	"thermal_reflector": "",
+	"thermal_control": "",
 }
 ## 施設個別ではなく機能カテゴリ単位で色分けする（8色は隣接セルで見分けにくいため）。
 ## habitation.md「施設（エリア＝建物スロット）」の分類に沿って4群にまとめた。
@@ -811,7 +829,7 @@ const FACILITY_GROUP := {
 	"habitat": "human", "farm": "human",
 	"power_plant": "infra", "purifier": "infra", "comm_relay": "infra",
 	"parliament": "governance", "stabilizer": "governance",
-	"shipyard": "special",
+	"shipyard": "special", "thermal_reflector": "special", "thermal_control": "special",
 }
 const FACILITY_GROUP_COLOR := {
 	"human": Color(0.239, 0.455, 0.761),       # 生活系（居住・農場）＝ブルー
@@ -884,6 +902,8 @@ func _update_area_section(body: Dictionary) -> void:
 				reasons.append("酸性度が高すぎます。テラフォーミングで下げてください")
 			if Habitation.construction_blocked_by_heat(body_id):
 				reasons.append("高温すぎます。テラフォーミングで冷ますか、放射冷却技術を研究してください")
+			if not Missions.in_cruising_range(body):
+				reasons.append("航続距離外です")
 			_area_cosmo_shell_reason_label.visible = not reasons.is_empty()
 			_area_cosmo_shell_reason_label.text = "\n".join(reasons.map(func(r): return "⚠ %s" % r))
 			_area_cosmo_shell_button.disabled = not Habitation.can_build_cosmo_shell(body_id)
@@ -997,6 +1017,12 @@ func _open_area_popup(body_id: String, area_index: int) -> void:
 	match state:
 		"active":
 			area_popup_status.text = "テラスフィア環境／施設：%s" % Habitation.FACILITIES[area.facility].label
+			## 反射制御装置だけは照射先の天体名も併記する（建設後は変更できない排他ロック
+			## なので、後から見返した時に「どこを照射しているか」が分かるようにする）。
+			if area.facility == "thermal_control":
+				var target_name: String = Bodies.find_body(area.get("facility_target", "")).get("name", "")
+				if target_name != "":
+					area_popup_status.text += "（照射先：%s）" % target_name
 		"terasphere":
 			area_popup_status.text = "テラスフィア環境／施設：なし"
 		_:
@@ -1038,14 +1064,57 @@ func _open_area_popup(body_id: String, area_index: int) -> void:
 			)
 			var btn := UiStyle.make_link("%sを建設（%s）" % [spec.label, facility_cost])
 			btn.disabled = not Habitation.can_build_at(body_id, area_index, facility_key)
-			btn.pressed.connect(func():
-				Habitation.build_at(body_id, area_index, facility_key)
-				refresh()
-				_open_area_popup(body_id, area_index)
-			)
+			## 反射制御装置だけは即建設せず、照射先の天体を選ぶサブ画面を挟む
+			## （habitation.gd「光熱反射メガストラクチャー」、建設後は変更不可の排他ロック）。
+			if facility_key == "thermal_control":
+				btn.pressed.connect(func(): _show_thermal_target_picker(body_id, area_index))
+			else:
+				btn.pressed.connect(func():
+					Habitation.build_at(body_id, area_index, facility_key)
+					refresh()
+					_open_area_popup(body_id, area_index)
+				)
 			row.add_child(btn)
 			area_popup_action_slot.add_child(row)
 
+	area_popup.reset_size()
+	area_popup.popup_centered()
+
+## 反射制御装置の照射先選択（habitation.gd「光熱反射メガストラクチャー」）。建設時に
+## 選んだ天体は以後変更できない（galaxy.md「コズミックマイス空間展開」の「型の選択は
+## 展開開始時に固定」と同じ排他ロック）ため、通常の施設一覧ボタンとは別に、対象天体を
+## 選ばせるサブ画面へ差し替える。候補はthermal_leaning=="cold"かつスノーライン以遠
+## （construction_blocked_by_heat()が「hot」だけを見るのと対称の条件）かつ探査済みの
+## 天体（Bodies.all_bodies()で衛星まで含めて横断的に探す）。
+func _show_thermal_target_picker(body_id: String, area_index: int) -> void:
+	for child in area_popup_action_slot.get_children():
+		area_popup_action_slot.remove_child(child)
+		child.queue_free()
+	var hint := Label.new()
+	hint.text = "照射先の天体を選んでください（建設後は変更できません）："
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD
+	area_popup_action_slot.add_child(hint)
+	var targets: Array = []
+	for target in Bodies.all_bodies():
+		if target.get("thermal_leaning", "") == "cold" and Bodies.is_beyond_snow_line(target) \
+				and target.get("explored", false):
+			targets.append(target)
+	if targets.is_empty():
+		var empty_label := Label.new()
+		empty_label.text = "対象になる天体がまだ探査されていません（スノーライン以遠の寒冷天体が必要です）。"
+		empty_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+		area_popup_action_slot.add_child(empty_label)
+	for target in targets:
+		var target_btn := UiStyle.make_link(target.name)
+		target_btn.pressed.connect(func():
+			Habitation.build_at(body_id, area_index, "thermal_control", target.id)
+			refresh()
+			_open_area_popup(body_id, area_index)
+		)
+		area_popup_action_slot.add_child(target_btn)
+	var back_btn := UiStyle.make_link("戻る")
+	back_btn.pressed.connect(func(): _open_area_popup(body_id, area_index))
+	area_popup_action_slot.add_child(back_btn)
 	area_popup.reset_size()
 	area_popup.popup_centered()
 
@@ -1059,6 +1128,8 @@ func _geodesic_disabled_reason(body_id: String) -> String:
 		return "（未調査）"
 	if not Colonies.has_colony(body_id):
 		return "（要：菌類コロニーの定着）"
+	if not Missions.in_cruising_range(Bodies.find_body(body_id)):
+		return "（航続距離外）"
 	if Research.level_of("geodesic_dome") <= 0:
 		return "（要：技術ツリーで「ジオデシックドーム」を研究）"
 	if Habitation.construction_blocked_by_acid(body_id):

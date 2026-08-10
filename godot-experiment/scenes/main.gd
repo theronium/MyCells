@@ -146,6 +146,16 @@ func _ready() -> void:
 	# ミッションを経由せず毎月自動で起きるため、これが無いと条件を満たしても
 	# イベントが永遠に「進行中」のまま止まる（例：venus_05「新種の発現を待つ」）。
 	Colonies.colony_changed.connect(func(_body_id): Events.check_progress())
+	# 技術開発（Research.tick_day()）・建設（Habitation.tick_day()）はどちらも日次で
+	# 完了するが、どちらの完了シグナルもEvents.check_progress()に繋がっていなかった
+	# ため、cruising_range等の技術のみで完了するイベントや、施設・ドームの完成で
+	# 完了するイベント（moon_08・snow_08_europa_shipyard等）が、次にColonies.
+	# colony_changed／Missions.mission_completedが発火するまで（実際にはColonies.
+	# monthly_tick()が月替わりに一括発火するタイミングまで）完了通知されない不具合が
+	# あった（ユーザー報告2026-08-11：「技術ツリーを開いたままだと、イベント終了
+	# チェックが即座に走らない（月替わりまで待つ事になる）」）。
+	Research.tech_developed.connect(func(_tech_id, _new_level): Events.check_progress())
+	Habitation.zone_changed.connect(func(_body_id): Events.check_progress())
 
 	# ステラリス風に総資源量をヘッダーへ常時表示する（収支一覧を開かなくても現状が分かるように）
 	Economy.eu_changed.connect(_on_eu_changed)

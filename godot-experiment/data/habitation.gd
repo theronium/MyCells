@@ -86,7 +86,37 @@ const FACILITIES := {
 		"cost": 6000.0, "upkeep": 25.0, "discontent_reduction_per_month": 6.0, "stability_per_month": 4.0,
 		"metal_cost": 180.0, "rare_cost": 30.0,
 	},
+	## 光熱反射メガストラクチャー（design/habitation.md「光熱反射メガストラクチャー」）。
+	## ミラー3基＋制御装置1基の計4枠1セットで、スノーライン以遠の寒冷天体1つへ日照を
+	## 集光・照射し、Compatibility.effective_compatibility()に適合率ボーナスを与える
+	## （THERMAL_REFLECTOR_COMPAT_MULTIPLIER）。近日点の高温天体（水星等）に建てるのが
+	## 理にかなっている（集光効率が良い）という想定だが、天体を限定する特別ルールは
+	## 設けず、他の施設と同じ汎用のcan_build_at()判定（探査済み・コロニーあり・
+	## テラスフィア環境）に従う。requires_techはradiative_cooling（放熱工学の理解を
+	## 前提にする、という位置づけ。新規の技術ノードは増やさない）。
+	"thermal_reflector": {
+		"label": "光熱反射鏡", "requires_tech": "radiative_cooling",
+		"cost": 8000.0, "upkeep": 20.0,
+		"metal_cost": 200.0, "rare_cost": 40.0,
+	},
+	## 制御装置は同じ天体にミラーが3基（THERMAL_CONTROL_REFLECTOR_REQUIREMENT）揃うまで
+	## can_build_at()が建設を許可しない。建設時に照射先の天体（target_body_id）を1つ
+	## 選び、以後変更不可にする（galaxy.md「コズミックマイス空間展開」の「型の選択は
+	## 展開開始時に固定」と同じ排他ロック、detail_panel.gd「照射先選択」参照）。制御装置を
+	## 複数建てれば、それぞれ別の天体を同時に照射できる──水星だけで4枠×2セット分の
+	## 余地は無いため、複数照射には別の高温天体への追加展開が要る（ユーザー提案
+	## 2026-08-10：「将来的に複数天体へ同時照射も視野に」）。
+	"thermal_control": {
+		"label": "反射制御装置", "requires_tech": "radiative_cooling",
+		"cost": 15000.0, "upkeep": 40.0,
+		"metal_cost": 300.0, "rare_cost": 80.0,
+	},
 }
+const THERMAL_CONTROL_REFLECTOR_REQUIREMENT := 3
+## 適合率への掛け算ボーナス（Compatibility.effective_compatibility()参照）。天体の
+## axes自体は書き換えない（habitation.md「テラスフィア」と同じ「建造物がプロパティを
+## 提供する」方針）。初期案の仮値。
+const THERMAL_REFLECTOR_COMPAT_MULTIPLIER := 1.25
 
 ## 政情・不満・汚染・人口の係数（design/habitation.md「不満」「暴動イベント」「汚染濃度」
 ## 「人口の自然増減」参照）。初期案の仮値でバランス調整対象、他の月次係数（既存の
@@ -240,6 +270,8 @@ func tick_day() -> void:
 				zone.areas[entry.area_index].structure = "geodesic"
 			"facility":
 				zone.areas[entry.area_index].facility = entry.facility_key
+				if entry.has("facility_target"):
+					zone.areas[entry.area_index].facility_target = entry.facility_target
 			"cosmo_shell":
 				zone.cosmo_shell = true
 		zone_changed.emit(entry.body_id)
@@ -362,6 +394,13 @@ func can_build_geodesic_at(body_id: String, area_index: int) -> bool:
 		return false
 	if not Colonies.has_colony(body_id):
 		return false
+	## エウロパ・金星のように最初から菌が定着済みの天体は、探査・派遣を経由しないため
+	## missions.gdのin_cruising_range()チェックを一度も通らない。航続距離拡張が
+	## 追いついていない段階でもドーム・造船所を建ててしまえる抜け穴だった（ユーザー
+	## 報告2026-08-11：「エウロパは菌が定住していてジオデシックドームイベント後すぐに
+	## 造船所が作れてしまう」）ため、建設側にも同じ判定を通す。
+	if not Missions.in_cruising_range(Bodies.find_body(body_id)):
+		return false
 	if Research.level_of("geodesic_dome") <= 0:
 		return false
 	if construction_blocked_by_acid(body_id):
@@ -393,12 +432,20 @@ func build_geodesic_at(body_id: String, area_index: int) -> bool:
 ## 相当のエリア（ジオデシックドーム被覆／天体の自然環境／コスモシェル）が前提
 ## （habitation.md「施設（エリア＝建物スロット）」）。どのエリアに置くかはプレイヤーが
 ## 明示的に選ぶ（detail_panel.gdのエリアグリッド・ポップアップ参照）。
-func can_build_at(body_id: String, area_index: int, facility_key: String) -> bool:
+## target_body_idはfacility_key=="thermal_control"の時だけ意味を持つ（照射先の天体）。
+## 空文字列で呼ぶとボタンの有効/無効判定用（対象未選択でもミラー3基・アフォード等は
+## 判定できる）になり、対象天体の妥当性チェックはスキップする──実際の建設
+## （build_at()）では必ず有効な対象を渡す必要がある。
+func can_build_at(body_id: String, area_index: int, facility_key: String, target_body_id: String = "") -> bool:
 	if not FACILITIES.has(facility_key):
 		return false
 	if not Bodies.find_body(body_id).get("explored", false):
 		return false
 	if not Colonies.has_colony(body_id):
+		return false
+	## can_build_geodesic_at()と同じ理由（既に菌が定着済みの天体は探査・派遣を経由せず
+	## in_cruising_range()を一度も通らないため、建設側にも同じ判定を通す）。
+	if not Missions.in_cruising_range(Bodies.find_body(body_id)):
 		return false
 	var spec: Dictionary = FACILITIES[facility_key]
 	var req_tech: String = spec.get("requires_tech", "")
@@ -413,20 +460,58 @@ func can_build_at(body_id: String, area_index: int, facility_key: String) -> boo
 		return false
 	if in_progress.has(_area_build_key(body_id, area_index, "facility")):
 		return false
+	if facility_key == "thermal_control":
+		if _thermal_reflector_count(body_id) < THERMAL_CONTROL_REFLECTOR_REQUIREMENT:
+			return false
+		if target_body_id != "" and not _is_thermal_target_eligible(target_body_id):
+			return false
 	return Economy.can_afford(float(spec.cost), float(spec.get("metal_cost", 0.0)), float(spec.get("rare_cost", 0.0)))
 
-func build_at(body_id: String, area_index: int, facility_key: String) -> bool:
-	if not can_build_at(body_id, area_index, facility_key):
+func build_at(body_id: String, area_index: int, facility_key: String, target_body_id: String = "") -> bool:
+	if facility_key == "thermal_control" and not _is_thermal_target_eligible(target_body_id):
+		return false
+	if not can_build_at(body_id, area_index, facility_key, target_body_id):
 		return false
 	var spec: Dictionary = FACILITIES[facility_key]
 	if not Economy.spend_all(float(spec.cost), float(spec.get("metal_cost", 0.0)), float(spec.get("rare_cost", 0.0))):
 		return false
-	in_progress[_area_build_key(body_id, area_index, "facility")] = {
+	var entry: Dictionary = {
 		"body_id": body_id, "kind": "facility", "area_index": area_index,
 		"facility_key": facility_key, "days_left": FACILITY_BUILD_DAYS, "total_days": FACILITY_BUILD_DAYS,
 	}
+	if facility_key == "thermal_control":
+		entry["facility_target"] = target_body_id
+	in_progress[_area_build_key(body_id, area_index, "facility")] = entry
 	zone_changed.emit(body_id)
 	return true
+
+func _thermal_reflector_count(body_id: String) -> int:
+	var count := 0
+	for a in get_zone(body_id).areas:
+		if a.facility == "thermal_reflector":
+			count += 1
+	return count
+
+func _is_thermal_target_eligible(target_body_id: String) -> bool:
+	if target_body_id == "":
+		return false
+	var body: Dictionary = Bodies.find_body(target_body_id)
+	if body.is_empty():
+		return false
+	if body.get("thermal_leaning", "") != "cold":
+		return false
+	return Bodies.is_beyond_snow_line(body)
+
+## Compatibility.effective_compatibility()用：target_body_idを照射先に選んだ
+## 反射制御装置が（どこかの天体に）1つでもあればボーナス倍率を返す。複数の制御装置が
+## 同じ天体を狙っていても重複適用はしない（同じ天体を二重に選ぶ理由が無いため単純な
+## 判定にする）。
+func thermal_reflector_bonus(target_body_id: String) -> float:
+	for body_id in zones.keys():
+		for a in zones[body_id].areas:
+			if a.facility == "thermal_control" and a.get("facility_target", "") == target_body_id:
+				return THERMAL_REFLECTOR_COMPAT_MULTIPLIER
+	return 1.0
 
 ## コスモシェルはエリアを消費しない天体単位のメガストラクチャー（habitation.md
 ## 「トリガー条件・コスモシェルの規模」）。既存のジオデシックへの投資は持ち越されない
@@ -435,6 +520,9 @@ func can_build_cosmo_shell(body_id: String) -> bool:
 	if not Bodies.find_body(body_id).get("explored", false):
 		return false
 	if not Colonies.has_colony(body_id):
+		return false
+	## can_build_geodesic_at()と同じ理由。
+	if not Missions.in_cruising_range(Bodies.find_body(body_id)):
 		return false
 	if Research.level_of("cosmo_shell") <= 0:
 		return false
@@ -501,7 +589,13 @@ func migration_blocked_reason(body_id: String) -> String:
 	## ここに無いと、他の条件が全て満たされていて航続距離だけ外という場合にボタンが
 	## 押せる状態のまま表示され、押しても無言で失敗する（start_migration()が
 	## in_cruising_range()でfalseを返すだけで、船が出ない理由が伝わらない）。
-	if not Missions.in_cruising_range(Bodies.find_body(body_id)):
+	## 航続距離はsource_id（実際に人口を送り出す天体）からの距離で判定する必要がある
+	## ため、先にfind_migration_source()を呼ぶ──in_cruising_range()のfrom_id引数の
+	## コメント（missions.gd）参照。
+	var source_id: String = find_migration_source(Research.population_per_ship(), body_id)
+	if source_id == "":
+		return "移民元にできるだけの人口を持つ天体がありません"
+	if not Missions.in_cruising_range(Bodies.find_body(body_id), source_id):
 		return "航続距離外です"
 	if Research.level_of("migrant_ship") <= 0:
 		return "移民船建造の技術が未開発です"
@@ -509,8 +603,6 @@ func migration_blocked_reason(body_id: String) -> String:
 		return "テラスフィア環境が整っていません"
 	if population_capacity(body_id) <= get_zone(body_id).population:
 		return "居住区に空きがありません"
-	if find_migration_source(Research.population_per_ship(), body_id) == "":
-		return "移民元にできるだけの人口を持つ天体がありません"
 	## 月間収支（レート）が黒字でも、手持ち資金（残高）がMissions.start_migration()の
 	## Economy.spend_all()に足りていなければ実際には送れない――ドーム・居住区の建設で
 	## EUを使い切った直後はこの状態になりやすい（総資源はEconomy.monthly_tick()で月1回しか
@@ -632,6 +724,18 @@ func riot_message(body_id: String) -> String:
 	var reason: String = zone.get("riot_reason", "")
 	var body: Dictionary = Bodies.find_body(body_id)
 	return String(RIOT_REASON_TEXT.get(reason, "")) % body.get("name", body_id)
+
+## overlay_panel.gd「イベント一覧」の警告セクション用：現在riot_activeな天体をまとめて
+## 返す（[{body_id, reason}]）。riot_message()は天体を1つ指定して呼ぶ前提だが、一覧表示は
+## 全天体を横断して集める必要があるため、shipyard_bodies()と同じ全ゾーン走査にする
+## （ユーザー指摘：暴動のポップアップ通知は発生の瞬間しか出ず閉じると一覧のどこにも
+## 残らないため、対応が終わるまで一覧に出し続ける）。
+func active_riots() -> Array:
+	var result: Array = []
+	for body_id in zones.keys():
+		if bool(zones[body_id].get("riot_active", false)):
+			result.append({"body_id": body_id, "reason": zones[body_id].get("riot_reason", "")})
+	return result
 
 ## detail_panel.gd等UI用：食料不足の猶予期間中（暴動としてはまだ発火していない）の
 ## リマインダー文言。猶予期間外（暴動側で扱われる）・農場既にありなら空文字列。

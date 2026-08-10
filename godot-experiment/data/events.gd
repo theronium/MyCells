@@ -466,7 +466,7 @@ static var CHAIN := [
 		## 技術はmoon_07_migration_techで取得済みの前提（天体を問わず使い回せる、moon_07の
 		## コメント参照）だが、火星自身はまだドームを建てていないため、造船所の前にまず
 		## （月と同じ手順で）ジオデシックドームが要ることを本文で案内する。
-		"body": "金星への着手が一段落したら、火星の管理区域にジオデシックドームを建設し（未建設の場合）、同じ管理区域に造船所を建設してください。造船所を持つ天体は、目的地に近ければ地球圏の代わりに出発点として自動的に選ばれます──火星は地球圏より木星圏に近いため、以後の遠征日数が短縮されます。",
+		"body": "金星への着手が一段落したら、火星の管理区域にジオデシックドームを建設し（未建設の場合）、同じ管理区域に造船所を建設してください。造船所を持つ天体は、目的地に近ければ地球圏の代わりに出発点として自動的に選ばれます──火星は地球圏より木星圏に近いため、以後の遠征日数が短縮されるだけでなく、航続距離もそこからの距離で判定されるようになります。",
 		"requires": "venus_07_metabolism_dispatch", "target_id": "mars",
 		"check": func() -> bool:
 			for a in Habitation.get_zone("mars").areas:
@@ -474,34 +474,236 @@ static var CHAIN := [
 					return true
 			return false,
 	},
+	## 火星に造船所ができても、ケレス（地球からの実距離約1.8AU）は航続距離Lv1（1AU）の
+	## ままでは届かない（火星起点でも約1.2AU）。以前はこのチェーンに航続距離拡張への
+	## 言及が一切無く、tutorial_05_cruising_range（Lv1）と同じ扱いをケレス到達前に
+	## 挟んでいなかったため、ガイド通り進めたプレイヤーが理由の説明も無いまま
+	## 「調査船を送る」ボタンが無効化されて詰まる不具合があった（ユーザー報告
+	## 2026-08-10）。tutorial_05と同じ立て付け（会話でLvアップを明示案内）で追加する。
 	{
-		"id": "snow_02_fungal_reinforce",
+		"id": "snow_02_cruising_range",
+		"title": "スノーライン超え：航続距離拡張Lv2",
+		"body": "小惑星帯・ケレスは、火星の造船所を出発点にしても現在の航続距離（Lv1）では届きません。技術ツリーで「航続距離拡張」をLv2まで開発してください。",
+		"dialogue": [
+			{"speaker": "navi", "text": "火星に造船所ができたので、この先は地球ではなく火星が出発点になります。"},
+			{"speaker": "master", "text": "なら、もうケレスにも届くんじゃないか？"},
+			{"speaker": "navi", "text": "いえ、火星を出発点にしても、ケレスまではまだ現在の航続距離（Lv1）では足りません。"},
+			{"speaker": "navi", "text": "技術ツリーで「航続距離拡張」をLv2まで開発してください。開発が終われば、小惑星帯・ケレスまで届くようになります。"},
+		],
+		"requires": "snow_01_mars_shipyard", "target_id": "",
+		"hint_tech": [{"tech_id": "cruising_range", "min_level": 2}],
+		"check": func() -> bool:
+			return Research.level_of("cruising_range") >= 2,
+	},
+	{
+		"id": "snow_03_fungal_reinforce",
 		"title": "スノーライン超え：菌強化Lv3",
 		## target_idは特定の天体に紐付かない（技術ツリーでの開発のみが必要な行動のため）ので
 		## 空のままにする。moon_07_migration_techのようにtarget_idを流用して天体を光らせる
 		## 手も検討したが、この技術はスノーライン以遠の全天体に効くため特定の1天体を選ぶと
 		## かえって誤解を招くと判断した。
 		"body": "技術ツリーで「菌強化」をLv3まで開発してください。Lv3になるとスノーライン（火星と小惑星帯の間）以遠の天体でも追加の耐性ボーナスが働くようになり、実用的な生息が可能になります。",
-		"requires": "snow_01_mars_shipyard", "target_id": "",
+		"requires": "snow_02_cruising_range", "target_id": "",
 		"hint_tech": [{"tech_id": "fungal_reinforce", "min_level": 3}],
 		"check": func() -> bool:
 			return Research.level_of("fungal_reinforce") >= 3,
 	},
 	{
-		"id": "snow_03_survey_ceres",
+		"id": "snow_04_survey_ceres",
 		"title": "スノーライン超え：ケレスを調査",
 		"body": "小惑星帯唯一の準惑星、ケレスを調査しましょう。ケレスを選び、「調査船を送る」を実行してください。",
-		"requires": "snow_02_fungal_reinforce", "target_id": "ceres",
+		"requires": "snow_03_fungal_reinforce", "target_id": "ceres",
 		"check": func() -> bool:
 			return Bodies.find_body("ceres").get("explored", false),
 	},
+	## snow_02_cruising_rangeと同じ理由の埋め合わせ。木星（地球からの実距離約4.2AU）は
+	## 航続距離Lv3（5AU）が必要だが、火星の造船所を出発点にしても約3.7AUあり、Lv2までは
+	## 届かない。ケレス到達（snow_04）をきっかけに次の壁を案内する──ユーザー提案
+	## （2026-08-10）通り、ケレス到着後というタイミングでLv3開発イベントを挟む。
 	{
-		"id": "snow_04_jupiter_colonize",
+		"id": "snow_05_cruising_range",
+		"title": "スノーライン超え：航続距離拡張Lv3",
+		"body": "木星は、火星の造船所を出発点にしても現在の航続距離（Lv2）ではまだ届きません。技術ツリーで「航続距離拡張」をLv3まで開発してください。",
+		"dialogue": [
+			{"speaker": "navi", "text": "ケレスまで到達しました。次はいよいよ木星圏です。"},
+			{"speaker": "master", "text": "火星の造船所からなら、もう届くんじゃないか？"},
+			{"speaker": "navi", "text": "いえ、火星を出発点にしても木星まではまだ現在の航続距離（Lv2）では足りません。"},
+			{"speaker": "navi", "text": "技術ツリーで「航続距離拡張」をLv3まで開発してください。開発が終われば、木星圏まで届くようになります。"},
+		],
+		"requires": "snow_04_survey_ceres", "target_id": "",
+		"hint_tech": [{"tech_id": "cruising_range", "min_level": 3}],
+		"check": func() -> bool:
+			return Research.level_of("cruising_range") >= 3,
+	},
+	## 木星到達（snow_05）後、実際に長距離を移動する前に短距離ワープドライブを挟む
+	## （ユーザー提案2026-08-11）。warp_short（research.gd「宇宙特有技術」ブランチ最初の
+	## ノード）はrequires=[]で最初からアンロック済みだが、CHAIN中で一度も案内されて
+	## いなかった（TODO.md「技術ツリー（宇宙特有技術ブランチ）」参照）。木星圏は
+	## 地球発は元より、火星の造船所を経由しても片道200日を超えることがあり、warp_short
+	## （travel_time_mult=0.6、軌道差分にのみ効きBASE_DAYSは対象外）で大きく短縮できる。
+	## 次のsnow_07（木星へ菌を送る）の輸送日数自体を短縮する狙いで、木星到達より前に置く。
+	{
+		"id": "snow_06_warp_drive",
+		"title": "スノーライン超え：短距離ワープドライブ",
+		"body": "木星は近づいても遠い天体です。技術ツリーで「短距離ワープドライブ」を開発すると、軌道差による移動日数を短縮できます。",
+		"dialogue": [
+			{"speaker": "navi", "text": "木星圏はようやく届く距離になりましたが、実際の移動日数はまだかなり長いままです。"},
+			{"speaker": "master", "text": "どれくらい掛かるんだ？"},
+			{"speaker": "navi", "text": "火星の造船所を経由しても、片道200日を超えることがあります。"},
+			{"speaker": "navi", "text": "技術ツリーで「短距離ワープドライブ」を開発すれば、軌道差による移動日数を6割まで短縮できます。積み込み等の固定日数には効きませんが、長距離ほど効果は大きくなります。"},
+			{"speaker": "master", "text": "それなら先に開発しておいた方が良さそうだな。"},
+		],
+		"requires": "snow_05_cruising_range", "target_id": "",
+		"hint_tech": [{"tech_id": "warp_short", "min_level": 1}],
+		"check": func() -> bool:
+			return Research.level_of("warp_short") >= 1,
+	},
+	## ユーザー指摘（2026-08-11）：木星本体はradius_kmを持たないガス惑星のため
+	## area_count()が最小値1にしかならず、月・火星・金星のような本格的な移民先には
+	## 構造的に向かない。一方、衛星（エウロパ4・イオ5・カリスト6・ガニメデ7エリア）は
+	## 定着候補として十分な広さがある。本文で「木星本体は資源採取拠点、本命は衛星」という
+	## 位置づけを明示し、次のsnow_08（エウロパ造船所）・snow_09（衛星への移民）に繋げる。
+	{
+		"id": "snow_07_jupiter_colonize",
 		"title": "スノーライン超え：木星へ定着",
-		"body": "木星へ菌を送りましょう。菌強化Lv3の耐性ボーナスがあれば、スノーライン以遠でも十分な適合率を確保できます。木星を選び、「菌を送る」を実行してください。",
-		"requires": "snow_03_survey_ceres", "target_id": "jupiter",
+		"body": "木星へ菌を送りましょう。菌強化Lv3の耐性ボーナスがあれば、スノーライン以遠でも十分な適合率を確保できます。木星本体は固体面が無いため、主に大気圏でのガス資源採取拠点として活用します──本格的な定着先は、この後で整備する衛星になります。木星を選び、「菌を送る」を実行してください。",
+		"requires": "snow_06_warp_drive", "target_id": "jupiter",
 		"check": func() -> bool:
 			return Colonies.has_colony("jupiter"),
+	},
+	## ユーザー提案（2026-08-11）：「木星のエウロパに造船所を作ろう。既に菌が定着している
+	## ため作りやすい。造船所を作ったら他の衛星も調査してみよう。スノーライン以遠の攻略にも
+	## 必須」。エウロパはtutorial_01のコメント通りゲーム開始時から代謝株コロニーが稼働中
+	## だが、can_build_geodesic_at()/can_build_at()にhabitation.gd側で航続距離チェックを
+	## 追加した（同じくユーザー指摘：ドーム完成後すぐ造船所が建てられてしまう抜け穴だった）
+	## ため、木星圏の航続距離（snow_05）が解放されるまでは実際には建設できない。
+	## エウロパの造船所は軌道月数142.3（木星と同じ、host_id経由）で、土星(353.5)・
+	## 天王星(1008.2)・海王星(1977.5)方面への出発点として火星(22.6)よりずっと近くなり、
+	## 以降のsnow_10〜のLv4〜6区間で実際に出発点として選ばれるようになる。
+	{
+		"id": "snow_08_europa_shipyard",
+		"title": "スノーライン超え：エウロパに造船所を",
+		"body": "木星の衛星エウロパには、最初から代謝株コロニーが定着しています。ジオデシックドームと造船所を建設しましょう。造船所ができたら、残る衛星（イオ・ガニメデ・カリスト）もすべて調査してみてください（探査は片道10日程度です）。エウロパの造船所は、この先スノーライン以遠を攻略するうえでも要になります。",
+		"dialogue": [
+			{"speaker": "navi", "text": "木星の衛星エウロパには、最初から代謝株コロニーが定着しています。ここにジオデシックドームと造船所を建てましょう。"},
+			{"speaker": "master", "text": "もう定着済みなら話が早いな。"},
+			{"speaker": "navi", "text": "はい。造船所ができたら、残る3つの衛星──イオ・ガニメデ・カリスト──もすべて調査してみてください。探査は片道10日程度で済みます。"},
+			{"speaker": "navi", "text": "エウロパの造船所は、土星・天王星・海王星方面への出発点としても火星よりずっと近くなります。この先のスノーライン以遠の攻略にも欠かせません。"},
+		],
+		"requires": "snow_07_jupiter_colonize", "target_id": "europa",
+		"check": func() -> bool:
+			for a in Habitation.get_zone("europa").areas:
+				if a.facility == "shipyard":
+					return true
+			return false,
+	},
+	## ユーザー提案（2026-08-11）：「惑星連盟に木星の加入を。木星の衛星の何れかに移民船で
+	## 到達する」。ただし「加入は連盟発足後でないと発生しないように」という指摘の通り、
+	## checkにFederation.formed（federation_00_formedの完了で立つ）を明示的に含める──
+	## requiresは直前のsnow_08_europa_shipyardのまま（CHAIN上の一本道の位置づけ）だが、
+	## それだけでは連盟発足（moon・火星・金星の人口条件）を保証しないため、二重の条件に
+	## なる。通常のプレイでは連盟はこの時点までにほぼ確実に発足済みだが、稀に火星・金星の
+	## 移民を後回しにしたまま木星圏まで進んだ場合、連盟発足を待つ形になる。
+	{
+		"id": "snow_09_federation_jupiter",
+		"title": "惑星連盟：木星圏の加入",
+		"body": "木星のいずれかの衛星に移民船で人類を送りましょう。木星圏が連盟の版図に加わります。スノーライン以遠の管理区域は連盟の通信網から外れやすいため、定着後は通信中継施設の増設も検討してください。",
+		"dialogue": [
+			{"speaker": "navi", "text": "エウロパの拠点が整いました。いよいよ木星のいずれかの衛星に、人類を移民させてみましょう。"},
+			{"speaker": "master", "text": "定着すればどうなる？"},
+			{"speaker": "navi", "text": "月・火星・金星に続いて、木星圏も惑星連盟の版図に加わります。ただしスノーライン以遠の管理区域は、地球圏からの通信網（中継施設1つで届く範囲）の外側になるため、その天体自身に通信中継施設が無いと連盟の信頼度が下がり続けてしまいます。"},
+			{"speaker": "master", "text": "エウロパの造船所とは別に、中継施設も要るということか。"},
+			{"speaker": "navi", "text": "その通りです。移民が済んだら、忘れずに建設しておきましょう。"},
+		],
+		"requires": "snow_08_europa_shipyard", "target_id": "",
+		"check": func() -> bool:
+			if not Federation.formed:
+				return false
+			for moon_id in ["io", "europa", "ganymede", "callisto"]:
+				if Habitation.get_zone(moon_id).population > 0.0:
+					return true
+			return false,
+		"celebration_body": "木星圏に人類の版図が広がりました。地球を盟主とする惑星連盟は、スノーラインを越えてなお勢力を伸ばしています。",
+	},
+	## snow_02_cruising_range／snow_05_cruising_rangeと同じ理由の埋め合わせを土星・
+	## 天王星・海王星以遠にも延長する（ユーザー提案2026-08-10：「木星の次はLv4→土星、
+	## 土星の次はLv5→天王星、という具合に、到達した天体をきっかけに次のLvイベントを
+	## 起こす」）。それまでは木星到達（snow_06）でCHAINが終わっており、土星以遠は
+	## ガイド無しの自由操作任せになっていた。地球からの実距離は土星が約8.5AU
+	## （Lv4=10AUで届く）・天王星が約18.2AU（Lv5=20AU）・海王星が約29.1AU/冥王星が
+	## 約38.5AU/カイパーベルトが約40.4AU（いずれもLv6=41AUで届く）で、gameloop.md
+	## 「航続距離拡張（技術ツリー）」の目安表とそのまま対応する（エウロパの造船所を
+	## 出発点にすると、火星の時と違って実際に出発点として選ばれるようになる──
+	## snow_08_europa_shipyardのコメント参照）。
+	{
+		"id": "snow_10_cruising_range",
+		"title": "スノーライン超え：航続距離拡張Lv4",
+		"body": "土星は、現在の航続距離（Lv3）ではまだ届きません。技術ツリーで「航続距離拡張」をLv4まで開発してください。",
+		"dialogue": [
+			{"speaker": "navi", "text": "木星圏への定着、お疲れ様でした。次はさらに外側、土星です。"},
+			{"speaker": "master", "text": "まだ先があるのか。"},
+			{"speaker": "navi", "text": "はい。現在の航続距離（Lv3）では土星までは届きません。技術ツリーで「航続距離拡張」をLv4まで開発してください。"},
+			{"speaker": "navi", "text": "開発が終われば、土星圏まで届くようになります。"},
+		],
+		"requires": "snow_09_federation_jupiter", "target_id": "",
+		"hint_tech": [{"tech_id": "cruising_range", "min_level": 4}],
+		"check": func() -> bool:
+			return Research.level_of("cruising_range") >= 4,
+	},
+	{
+		"id": "snow_11_saturn_colonize",
+		"title": "スノーライン超え：土星へ定着",
+		"body": "土星へ菌を送りましょう。木星と同様、菌強化Lv3の耐性ボーナスがあれば十分な適合率を確保できます。土星を選び、「菌を送る」を実行してください。",
+		"requires": "snow_10_cruising_range", "target_id": "saturn",
+		"check": func() -> bool:
+			return Colonies.has_colony("saturn"),
+	},
+	{
+		"id": "snow_12_cruising_range",
+		"title": "スノーライン超え：航続距離拡張Lv5",
+		"body": "天王星は、現在の航続距離（Lv4）ではまだ届きません。技術ツリーで「航続距離拡張」をLv5まで開発してください。",
+		"dialogue": [
+			{"speaker": "navi", "text": "土星への定着、お疲れ様でした。次は天王星です。"},
+			{"speaker": "master", "text": "まだ続くのか……"},
+			{"speaker": "navi", "text": "はい。現在の航続距離（Lv4）では天王星までは届きません。技術ツリーで「航続距離拡張」をLv5まで開発してください。"},
+			{"speaker": "navi", "text": "開発が終われば、天王星圏まで届くようになります。"},
+		],
+		"requires": "snow_11_saturn_colonize", "target_id": "",
+		"hint_tech": [{"tech_id": "cruising_range", "min_level": 5}],
+		"check": func() -> bool:
+			return Research.level_of("cruising_range") >= 5,
+	},
+	{
+		"id": "snow_13_uranus_colonize",
+		"title": "スノーライン超え：天王星へ定着",
+		"body": "天王星へ菌を送りましょう。天王星を選び、「菌を送る」を実行してください。",
+		"requires": "snow_12_cruising_range", "target_id": "uranus",
+		"check": func() -> bool:
+			return Colonies.has_colony("uranus"),
+	},
+	{
+		"id": "snow_14_cruising_range",
+		"title": "スノーライン超え：航続距離拡張Lv6",
+		"body": "海王星・冥王星・カイパーベルトは、現在の航続距離（Lv5）ではまだ届きません。技術ツリーで「航続距離拡張」をLv6まで開発してください。",
+		"dialogue": [
+			{"speaker": "navi", "text": "天王星への定着、お疲れ様でした。残るは海王星以遠、太陽系の最果てです。"},
+			{"speaker": "master", "text": "これで最後か？"},
+			{"speaker": "navi", "text": "はい。現在の航続距離（Lv5）では海王星・冥王星・カイパーベルトのどれにも届きません。技術ツリーで「航続距離拡張」をLv6まで開発してください。"},
+			{"speaker": "navi", "text": "開発が終われば、太陽系全域に手が届くようになります。"},
+		],
+		"requires": "snow_13_uranus_colonize", "target_id": "",
+		"hint_tech": [{"tech_id": "cruising_range", "min_level": 6}],
+		"check": func() -> bool:
+			return Research.level_of("cruising_range") >= 6,
+	},
+	{
+		"id": "snow_15_outer_reaches",
+		"title": "スノーライン超え：太陽系全域への到達",
+		"body": "海王星へ菌を送りましょう。航続距離Lv6により、冥王星・カイパーベルトを含む太陽系のあらゆる天体に手が届くようになっています。海王星を選び、「菌を送る」を実行してください。",
+		"requires": "snow_14_cruising_range", "target_id": "neptune",
+		"check": func() -> bool:
+			return Colonies.has_colony("neptune"),
+		"celebration_body": "海王星に菌が定着しました。航続距離拡張Lv6により、冥王星やカイパーベルトを含む太陽系のあらゆる天体に手が届くようになっています。",
 	},
 	{
 		"id": "mars_06_terraform_complete",
@@ -590,6 +792,39 @@ static var CHAIN := [
 					return true
 			return false,
 		"celebration_body": "農場の収穫が安定し、金星の管理区域に追加の定住者が加わりました。",
+	},
+	## 水星専用のガイド（design/habitation.md「建設自体を阻む環境条件（高温）」）。水星は
+	## 航続距離Lv1（tutorial_05_cruising_range）の時点でトロヤ群・金星・火星と同格に
+	## 到達可能だが、CHAIN中のどこにも「水星」が登場せず、実プレイで一度も案内されない
+	## まま放置されがちだった（ユーザー指摘2026-08-10：「水星にイベントが無いのは
+	## 手落ち感がある」）。水星を熱→エネルギー変換メガストラクチャーの舞台にする案も
+	## 検討したが、WIIM wiim_121「水星の熱機関」が「発電目的では176日周期の需給ギャップを
+	## 埋めるフライホイール蓄積が材料強度の壁に突き当たり物理的に不可能」と結論づけている
+	## ため見送った。同じ記事は「発電を諦めれば、水星は不可能ではなくコストの地理的勾配の
+	## 問題になる」とも結論しており、これはradiative_cooling技術（建設自体を阻む高温条件を
+	## 常時無視できるようにする）としてまさに実装済み。足りなかったのは「水星は高温で
+	## ドームが建たない、放射冷却技術が要る」ことを事前に伝える案内だけだったため、
+	## 新規メカニクスを増やさずこの最小限のガイドイベントだけを追加する。
+	##
+	## requiresはtutorial_05_cruising_range（航続距離Lv1で水星が到達可能になる時点）だが、
+	## 配列上はCHAIN末尾に置く──mars_06_terraform_complete等と同じ「背景イベント」扱いで、
+	## 手前の一本道（tutorial_02_survey_trojans等）から_active_idを奪わないようにする
+	## （ファイル冒頭コメント「後方に置くほど_active_idを譲る」参照）。event_became_
+	## reachable経由で一度だけポップアップ通知され、_active_idにはならない。
+	{
+		"id": "mercury_00_heat_warning",
+		"title": "水星への定着：高温に注意",
+		"body": "水星も、航続距離拡張Lv1でトロヤ群・金星・火星と同格に到達可能です。ただし受光面は最高約700Kにも達する極端な高温のため、放射冷却技術を開発するまではジオデシックドーム・コスモシェルを建設できません。",
+		"dialogue": [
+			{"speaker": "navi", "text": "水星も、今の航続距離（Lv1）で届く天体の一つです。"},
+			{"speaker": "master", "text": "近いなら真っ先に狙うべきじゃないのか？"},
+			{"speaker": "navi", "text": "水星は受光面が最高約700Kにも達する灼熱の環境です。ドームは気温・気圧を遮断できますが、遮断した分の熱の逃し場が無いと内部の温度上昇を抑えられません。"},
+			{"speaker": "navi", "text": "技術ツリーで「放射冷却技術」を開発すれば、この建設制限を常時無視できるようになります。テラフォーミングで気温そのものを下げるまで待つ、という選択肢もあります。"},
+		],
+		"requires": "tutorial_05_cruising_range", "target_id": "mercury",
+		"hint_tech": [{"tech_id": "radiative_cooling", "min_level": 1}],
+		"check": func() -> bool:
+			return Research.level_of("radiative_cooling") > 0,
 	},
 ]
 

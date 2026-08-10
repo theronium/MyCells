@@ -202,9 +202,23 @@ func show_survey() -> void:
 ## 含む）まで事前に割れてしまうため。タイトルをクリックするとevent_panel.gdの
 ## ウィンドウでもう一度読み返せる（event_reopen_requested経由、main.gdがevent_panel.
 ## show_event()へ橋渡しする）。
+##
+## 先頭に「⚠ 対応が必要」セクションを追加：暴動はEvents.CHAINと無関係な別経路
+## （Habitation.riot_started）のため、上記のCHAIN一覧には出てこない。発生の瞬間しか
+## ポップアップ通知が出ず、閉じると一覧のどこにも残らないという指摘への対応。
+## Habitation.active_riots()から都度組み直す（対応が終わりriot_activeが解除されれば
+## 自然に消える、CHAIN側と同じ「今開いた時点の状態」を見るスナップショット表示）。
 func show_events() -> void:
 	header_title.text = "イベント一覧"
 	_clear_content()
+	var riots: Array = Habitation.active_riots()
+	if not riots.is_empty():
+		_add_label("⚠ 対応が必要")
+		for riot in riots:
+			var body_name: String = Bodies.find_body(riot.body_id).get("name", riot.body_id)
+			_add_label(String(Habitation.RIOT_REASON_TEXT.get(riot.reason, "")) % body_name, true)
+			_add_label(String(Habitation.RIOT_GUIDANCE_TEXT.get(riot.reason, "")), true)
+		content.add_child(HSeparator.new())
 	var shown := 0
 	for entry in Events.chain_status():
 		if entry.state != "進行中":
@@ -217,7 +231,7 @@ func show_events() -> void:
 		var reward_text: String = Events.format_reward(entry.get("reward", {}))
 		if reward_text != "":
 			_add_label("開始時に付与：%s" % reward_text)
-	if shown == 0:
+	if shown == 0 and riots.is_empty():
 		_add_label("現在、進行中のイベントはありません。")
 	visible = true
 
