@@ -898,6 +898,8 @@ func _update_area_section(body: Dictionary) -> void:
 				Habitation.cosmo_shell_rare_cost(body_id)
 			)
 			var reasons: Array = []
+			if Research.level_of("cosmo_shell") <= 0:
+				reasons.append("技術ツリーで「コスモシェル」を研究してください")
 			if Habitation.construction_blocked_by_acid(body_id):
 				reasons.append("酸性度が高すぎます。テラフォーミングで下げてください")
 			if Habitation.construction_blocked_by_heat(body_id):
@@ -1096,8 +1098,8 @@ func _show_thermal_target_picker(body_id: String, area_index: int) -> void:
 	area_popup_action_slot.add_child(hint)
 	var targets: Array = []
 	for target in Bodies.all_bodies():
-		if target.get("thermal_leaning", "") == "cold" and Bodies.is_beyond_snow_line(target) \
-				and target.get("explored", false):
+		if target.id != body_id and target.get("thermal_leaning", "") == "cold" \
+				and Bodies.is_beyond_snow_line(target) and target.get("explored", false):
 			targets.append(target)
 	if targets.is_empty():
 		var empty_label := Label.new()

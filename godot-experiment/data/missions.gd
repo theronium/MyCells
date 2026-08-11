@@ -10,7 +10,6 @@ extends Node
 signal mission_completed(target_id: String, kind: String, species_keys: Array, resource_key: String, population_amount: float)
 signal missions_changed()
 
-const EARTH_ORBIT_MONTHS := 12.0
 const BASE_DAYS := 10.0
 const DAYS_PER_MONTH_DIFF := 2.0
 const SURVEY_COST := 300.0
@@ -61,17 +60,42 @@ func reset() -> void:
 	_next_uid = 0
 	missions_changed.emit()
 
-## habitation.md「造船所」：地球以外にも造船所を持つ天体があれば、目的地に最も近い
-## 出発点（軌道月数が近い方）から発艦する。造船所が無ければ常に地球起点（従来通り）。
+## habitation.md「造船所」：地球以外にも造船所を持つ天体があれば、そこから発艦できる。
+## 造船所が無ければ常に地球起点（従来通り）。
+##
+## 出発点は「軌道月数が近い方」では選べない──中距離ワープドライブ（"warp_mid"）は
+## 換算日数がmin_days_threshold以上の区間にだけ効く（Research.travel_time_multiplier()）
+## ため、月数差が大きい（＝倍率適用前の日数が多い）候補の方がしきい値を越えて逆に
+## 所要日数が短くなる場合がある。「月数差が近い候補が最速」という前提はワープ技術が
+## 単純な一律倍率だった間しか成り立たなかった。そのため各候補の実際の所要日数
+## （_travel_days_from()＝倍率適用後）を比較する。
+##
+## 航続距離判定（in_cruising_range()）も同じ出発点を見るため、AU距離で射程外の候補は
+## そもそも比較対象から外す──でなければ「発艦地としては最速だが射程外」という候補が
+## 選ばれ、実際は射程内の他の造船所があるのに航続距離外と誤判定されてしまう。全候補が
+## 射程外の場合は、日数ではなくAU距離が最も近い候補を返す（in_cruising_range()が
+## 「射程外」を正しく判定できればよく、どの候補を指しても結果は変わらないため）。
 func calc_travel_origin(target_body: Dictionary) -> String:
-	var target_months: float = Bodies.get_orbit_months(target_body)
-	var origin_id: String = "chronos"
-	var origin_months: float = EARTH_ORBIT_MONTHS
-	for entry in Habitation.shipyard_bodies():
-		if abs(entry.months - target_months) < abs(origin_months - target_months):
-			origin_months = entry.months
-			origin_id = entry.body_id
-	return origin_id
+	var candidates: Array = [{"body_id": "chronos"}]
+	candidates.append_array(Habitation.shipyard_bodies())
+	var cruising_range: float = Research.cruising_range_au()
+	var best_in_range_id: String = ""
+	var best_in_range_days: float = INF
+	var best_any_id: String = "chronos"
+	var best_any_au: float = INF
+	for entry in candidates:
+		var origin_body: Dictionary = Bodies.find_body(entry.body_id)
+		var au: float = Bodies.get_distance_au(origin_body, target_body)
+		if au < best_any_au:
+			best_any_au = au
+			best_any_id = entry.body_id
+		if au > cruising_range:
+			continue
+		var days: float = _travel_days_from(entry.body_id, target_body)
+		if days < best_in_range_days:
+			best_in_range_days = days
+			best_in_range_id = entry.body_id
+	return best_in_range_id if best_in_range_id != "" else best_any_id
 
 func _travel_days_from(origin_id: String, target_body: Dictionary) -> int:
 	var target_months: float = Bodies.get_orbit_months(target_body)
@@ -242,6 +266,11 @@ func tick_day() -> void:
 			remaining.append(m)
 	active = remaining
 	for m in completed:
+		## population_amount導入（2026-08-11）より前のセーブで移民ミッションが飛行中だった
+		## 場合、このキーが無いため0.0population扱いになる。出発時点で供給元から引かれた
+		## 人口は当時のセーブに既に反映済みで、復元する手掛かりがデータ上に残っていない
+		## ため復元は行わない（ユーザー判断2026-08-12：影響は旧セーブの飛行中ミッションに
+		## 限られ、他の人口データには波及しないため許容する）。
 		mission_completed.emit(m.target_id, m.kind, m.get("species_keys", []), m.get("resource_key", ""), m.get("population_amount", 0.0))
 	if completed.size() > 0:
 		missions_changed.emit()

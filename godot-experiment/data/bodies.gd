@@ -594,6 +594,9 @@ static func _orbit_radius_au(body: Dictionary) -> float:
 		return _orbit_radius_au(find_body(body.host_id))
 	return pow(get_orbit_months(body) / 12.0, 2.0 / 3.0)
 
+static func _is_trojan_swarm(body: Dictionary) -> bool:
+	return body.id == "earth_trojans" or body.id == "jupiter_trojans"
+
 ## 天体間の実距離（AU、最接近時の目安）。missions.gd in_cruising_range()が、造船所が
 ## あればそこを出発点として航続距離を判定する（design/gameloop.md「航続距離」、
 ## design/habitation.md「造船所と出発点」）ために使う一般化版──「造船所の意味を
@@ -601,10 +604,18 @@ static func _orbit_radius_au(body: Dictionary) -> float:
 ## from_bodyが地球（chronos）の場合は既存のget_distance_from_earth_au()（月・トロヤ群の
 ## 実測値による特例込み）へそのまま委譲し、従来どおりの数値を返す（造船所が無い場合の
 ## 挙動を一切変えない）。地球以外が出発点の場合は_orbit_radius_au()の差で近似する。
+## ただしトロヤ群は母天体と同じ軌道半径を持つため、この単純な差では母天体自身やその
+## 衛星との距離が0になってしまう（トロヤ群は正三角形配置で公転位相が60度ずれている、
+## という前提が単純差では表現できないため）。片方だけがトロヤ群の場合は余弦定理
+## （母天体との60度分離を仮定）で近似し、この崩壊を避ける。
 static func get_distance_au(from_body: Dictionary, to_body: Dictionary) -> float:
 	if from_body.id == "chronos":
 		return get_distance_from_earth_au(to_body)
-	return abs(_orbit_radius_au(from_body) - _orbit_radius_au(to_body))
+	var r1: float = _orbit_radius_au(from_body)
+	var r2: float = _orbit_radius_au(to_body)
+	if _is_trojan_swarm(from_body) != _is_trojan_swarm(to_body):
+		return sqrt(r1 * r1 + r2 * r2 - r1 * r2)
+	return abs(r1 - r2)
 
 ## Research「菌強化」Lv3のスノーライン以遠ボーナス判定に使う。
 static func is_beyond_snow_line(body: Dictionary) -> bool:

@@ -472,12 +472,18 @@ func can_build_at(body_id: String, area_index: int, facility_key: String, target
 	if facility_key == "thermal_control":
 		if _thermal_reflector_count(body_id) < THERMAL_CONTROL_REFLECTOR_REQUIREMENT:
 			return false
-		if target_body_id != "" and not _is_thermal_target_eligible(target_body_id):
+		## design/habitation.md「複数天体への同時照射」：追加の照射先には別の高温天体への
+		## 追加展開が要る、という設計のため、1天体につき制御装置は1基まで。これが無いと
+		## 同じミラー3基を使い回して2基目の制御装置を建てられ、1セットのミラー投資だけで
+		## 複数天体に同時照射できてしまう。
+		if _thermal_control_count(body_id) > 0:
+			return false
+		if target_body_id != "" and not _is_thermal_target_eligible(target_body_id, body_id):
 			return false
 	return Economy.can_afford(float(spec.cost), float(spec.get("metal_cost", 0.0)), float(spec.get("rare_cost", 0.0)))
 
 func build_at(body_id: String, area_index: int, facility_key: String, target_body_id: String = "") -> bool:
-	if facility_key == "thermal_control" and not _is_thermal_target_eligible(target_body_id):
+	if facility_key == "thermal_control" and not _is_thermal_target_eligible(target_body_id, body_id):
 		return false
 	if not can_build_at(body_id, area_index, facility_key, target_body_id):
 		return false
@@ -501,8 +507,17 @@ func _thermal_reflector_count(body_id: String) -> int:
 			count += 1
 	return count
 
-func _is_thermal_target_eligible(target_body_id: String) -> bool:
-	if target_body_id == "":
+func _thermal_control_count(body_id: String) -> int:
+	var count := 0
+	for a in get_zone(body_id).areas:
+		if a.facility == "thermal_control":
+			count += 1
+	return count
+
+## exclude_body_idは制御装置を建設する天体自身──ミラー・制御装置は照射先の天体に
+## 光を届けるためのものなので、建設先と照射先が同じ天体になるのは意味を成さない。
+func _is_thermal_target_eligible(target_body_id: String, exclude_body_id: String = "") -> bool:
+	if target_body_id == "" or target_body_id == exclude_body_id:
 		return false
 	var body: Dictionary = Bodies.find_body(target_body_id)
 	if body.is_empty():
@@ -602,21 +617,21 @@ func can_migrate(body_id: String) -> bool:
 ## detail_panel.gd用：移民できない理由を人間の読める文言で返す（送れる場合は空文字列）。
 ## can_migrate()はこれが空かどうかで判定するだけの薄いラッパーにしてある。
 func migration_blocked_reason(body_id: String) -> String:
+	if Research.level_of("migrant_ship") <= 0:
+		return "移民船建造の技術が未開発です"
 	## detail_panel.gdの移民船ボタンはこの関数の戻り値（空文字＝送れる）だけを見て
 	## 有効・無効を判定するため、Missions.start_migration()側の航続距離チェックが
 	## ここに無いと、他の条件が全て満たされていて航続距離だけ外という場合にボタンが
 	## 押せる状態のまま表示され、押しても無言で失敗する（start_migration()が
 	## in_cruising_range()でfalseを返すだけで、船が出ない理由が伝わらない）。
-	## 航続距離はsource_id（実際に人口を送り出す天体）からの距離で判定する必要がある
-	## ため、先にfind_migration_source()を呼ぶ──in_cruising_range()のfrom_id引数の
-	## コメント（missions.gd）参照。
+	## 航続距離はsource_id（実際に人口を送り出す天体）からの距離で判定する必要があるため、
+	## find_migration_source()自体に航続距離内という条件を組み込んである（範囲外の天体しか
+	## 無い場合はそれを"人口不足"と区別して案内する）。
 	var source_id: String = find_migration_source(body_id)
 	if source_id == "":
+		if _has_migration_population_candidate(body_id):
+			return "航続距離外です"
 		return "移民元にできるだけの人口を持つ天体がありません"
-	if not Missions.in_cruising_range(Bodies.find_body(body_id), source_id):
-		return "航続距離外です"
-	if Research.level_of("migrant_ship") <= 0:
-		return "移民船建造の技術が未開発です"
 	if not has_terasphere_coverage(body_id):
 		return "テラスフィア環境が整っていません"
 	if population_capacity(body_id) <= get_zone(body_id).population:
@@ -650,17 +665,34 @@ func migration_blocked_reason(body_id: String) -> String:
 ## 切り替わるようにするため。pressure.mdの「配線・接続の概念は持たせず」方針に沿い、
 ## 複数天体にまたがる按分は行わない（1隻の輸送は必ず単一の送り出し元を持つ）。
 ## MIGRATION_SOURCE_MIN_POPULATION未満の天体は供給元候補にしない（無ければ""＝移民不可）。
+## exclude_id（行き先）が航続距離外の候補も除外する――でなければ、人口最多の天体が
+## たまたま遠方にあるだけで、近くに送り出せる候補が他にあっても移民が塞き止められる。
 func find_migration_source(exclude_id: String = "") -> String:
+	var target_body: Dictionary = Bodies.find_body(exclude_id)
 	var best_id: String = ""
 	var best_pop: float = 0.0
 	for body_id in zones.keys():
 		if body_id == exclude_id:
 			continue
 		var pop: float = zones[body_id].population
-		if pop >= MIGRATION_SOURCE_MIN_POPULATION and pop > best_pop:
-			best_pop = pop
-			best_id = body_id
+		if pop < MIGRATION_SOURCE_MIN_POPULATION or pop <= best_pop:
+			continue
+		if not target_body.is_empty() and not Missions.in_cruising_range(target_body, body_id):
+			continue
+		best_pop = pop
+		best_id = body_id
 	return best_id
+
+## migration_blocked_reason()用：航続距離を無視した場合でも供給元候補（人口条件のみ）が
+## 1つも無いかどうか。find_migration_source()が""を返したとき、「人口不足」と「候補は
+## あるが全て航続距離外」を区別したメッセージを出すために使う。
+func _has_migration_population_candidate(exclude_id: String) -> bool:
+	for body_id in zones.keys():
+		if body_id == exclude_id:
+			continue
+		if zones[body_id].population >= MIGRATION_SOURCE_MIN_POPULATION:
+			return true
+	return false
 
 ## 1回の移民船で供給元から実際に引く人口。移民船建造技術のLv別上限
 ## （Research.population_per_ship()）と、供給元人口のMIGRATION_SOURCE_MAX_SHARE（20%）の

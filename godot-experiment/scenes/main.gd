@@ -82,7 +82,9 @@ const _EVENTS_BUTTON_LABEL := "イベント"
 var _events_glow_tween: Tween
 
 func _ready() -> void:
-	if OS.is_debug_build():
+	## OSウィンドウはreload_current_scene()（New Game）をまたいで生き続けるため、
+	## タイトルに既に付いていれば付け直さない（連打すると際限なく積み重なるのを防ぐ）。
+	if OS.is_debug_build() and not get_window().title.ends_with("[%s]" % DEBUG_BUILD_TAG):
 		get_window().title = "%s [%s]" % [get_window().title, DEBUG_BUILD_TAG]
 
 	for link in [_tech_button, _species_button, _survey_button, _economy_button, _events_button,
