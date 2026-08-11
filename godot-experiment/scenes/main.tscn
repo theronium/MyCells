@@ -550,6 +550,12 @@ theme_override_font_sizes/font_size = 16
 layout_mode = 2
 text = "✕"
 
+[node name="Image" type="TextureRect" parent="EventPanel/Margin/VBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+visible = false
+
 [node name="ContentRow" type="HBoxContainer" parent="EventPanel/Margin/VBox"]
 layout_mode = 2
 size_flags_vertical = 3
@@ -573,12 +579,6 @@ horizontal_scroll_mode = 0
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 8
-
-[node name="Image" type="TextureRect" parent="EventPanel/Margin/VBox/ContentRow/ScrollContent/ScrollVBox"]
-custom_minimum_size = Vector2(260, 160)
-layout_mode = 2
-size_flags_horizontal = 4
-visible = false
 
 [node name="BubbleRow" type="HBoxContainer" parent="EventPanel/Margin/VBox/ContentRow/ScrollContent/ScrollVBox"]
 layout_mode = 2

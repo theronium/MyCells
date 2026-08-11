@@ -41,6 +41,21 @@ const TECH := {
 			{"cost": 5000.0, "dev_days": 30, "travel_time_mult": 0.6},
 		],
 	},
+	## 土星以遠の長距離区間専用（ユーザー提案2026-08-11）。短距離ワープドライブは
+	## 全区間に一律で効くため、土星（地球からBASE_DAYS込みで約690日）のような遠距離は
+	## 依然として長すぎる。かといって短距離側を強化すると近距離区間まで数日レベルまで
+	## 縮んでしまい「実在の天文学的正確性を優先」方針と相性が悪い（design/habitation.md）。
+	## そこで「換算日数（BASE_DAYS込み・倍率適用前の距離そのもの）が一定以上の区間にのみ
+	## 効く」専用ノードにした。min_days_thresholdはtravel_time_multiplier()が参照する
+	## （travel_time_multを持つ技術のうち、このキーを持つものだけ閾値判定を行う）。
+	"warp_mid": {
+		"id": "warp_mid", "name": "中距離ワープドライブ", "branch": "space",
+		"desc": "軌道差による移動日数が長い区間（目安：短縮前で100日以上、土星以遠が対象）に限り、大幅に短縮する（宇宙特有技術ブランチ）。短距離ワープドライブと重ねて開発することで、対象区間ではさらに縮む。近距離区間には効かない。",
+		"requires": [{"tech_id": "warp_short", "min_level": 1}],
+		"levels": [
+			{"cost": 15000.0, "dev_days": 45, "travel_time_mult": 0.4, "min_days_threshold": 100.0},
+		],
+	},
 	## 恒星系内版の「航続距離」（galaxy.md「検知距離とFTL通信」の恒星間版と対になる発想）。
 	## Bodies.get_distance_from_earth_au()は月0.0026AU・地球トロヤ群/金星/火星が概ね
 	## 0.3〜1AU・小惑星帯が1.4AU台・木星が4.2AU・土星が8.5AU・天王星が18AU・海王星が29AU・
@@ -241,9 +256,25 @@ func _current_level_effect_product(key: String) -> float:
 			mult *= float(level_data[key])
 	return mult
 
-## 移動日数短縮の合成倍率（短距離ワープドライブ等）。
-func travel_time_multiplier() -> float:
-	return _current_level_effect_product("travel_time_mult")
+## 移動日数短縮の合成倍率（短距離・中距離ワープドライブ等）。base_unmodified_daysは倍率適用前
+## （どの技術も未研究の状態）の区間換算日数（BASE_DAYS込み）。中距離ワープドライブ
+## （"warp_mid"）のようにlevels[]エントリがmin_days_thresholdを持つ技術は、base_unmodified_days
+## がそれ未満の区間には効かせない──_current_level_effect_product()は「該当キーを持つ技術は
+## 常に掛け合わせる」という前提のため、この条件付き除外だけは専用ループにする。
+func travel_time_multiplier(base_unmodified_days: float = INF) -> float:
+	var mult: float = 1.0
+	for tech_id in TECH:
+		var lv: int = level_of(tech_id)
+		if lv <= 0:
+			continue
+		var level_data: Dictionary = TECH[tech_id].levels[lv - 1]
+		if not level_data.has("travel_time_mult"):
+			continue
+		var threshold: float = float(level_data.get("min_days_threshold", 0.0))
+		if base_unmodified_days < threshold:
+			continue
+		mult *= float(level_data["travel_time_mult"])
+	return mult
 
 ## 適合率算出時、株の耐性値に掛ける合成倍率（菌強化等）。Compat.total_compatibility()参照。
 func resistance_multiplier() -> float:

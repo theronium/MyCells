@@ -574,6 +574,15 @@ func population_capacity(body_id: String) -> float:
 ## 維持できる収支か）が崩れてしまう。
 const MIGRATION_MIN_NET_INCOME := 400.0
 
+## ユーザー報告（2026-08-11）：火星が一時的に最大人口の天体になった際、火星宛でない
+## （他天体向けの）移民の供給元にfind_migration_source()が自動選出し続け、population_per_ship()
+## の固定量を毎回引き続けた結果、火星の人口が0まで枯渇した。供給元は「その時点最多人口」
+## というだけでは、成長中の1天体に全ての移民需要が集中し得る──供給元にも最低ライン
+## （MIGRATION_SOURCE_MIN_POPULATION未満は供給元にしない）と、1回あたりの上限
+## （現在人口のMIGRATION_SOURCE_MAX_SHARE＝20%まで）の両方が必要。
+const MIGRATION_SOURCE_MIN_POPULATION := 50.0
+const MIGRATION_SOURCE_MAX_SHARE := 0.20
+
 ## research.md「移民実施（ミッションフロー）」：居住区が無ければそもそも移民先として選べない。
 ## テラスフィア環境が無い天体には送れない（habitat自体がテラスフィアのエリアにしか
 ## 建てられないため通常は既に満たされるが、天然テラスフィアが汚染悪化等で後から失われた
@@ -592,7 +601,7 @@ func migration_blocked_reason(body_id: String) -> String:
 	## 航続距離はsource_id（実際に人口を送り出す天体）からの距離で判定する必要がある
 	## ため、先にfind_migration_source()を呼ぶ──in_cruising_range()のfrom_id引数の
 	## コメント（missions.gd）参照。
-	var source_id: String = find_migration_source(Research.population_per_ship(), body_id)
+	var source_id: String = find_migration_source(body_id)
 	if source_id == "":
 		return "移民元にできるだけの人口を持つ天体がありません"
 	if not Missions.in_cruising_range(Bodies.find_body(body_id), source_id):
@@ -631,20 +640,27 @@ func migration_blocked_reason(body_id: String) -> String:
 ## 固定しないのは、将来他天体の人口が地球を上回った場合にも自然に人口の分散元が
 ## 切り替わるようにするため。pressure.mdの「配線・接続の概念は持たせず」方針に沿い、
 ## 複数天体にまたがる按分は行わない（1隻の輸送は必ず単一の送り出し元を持つ）。
-## amountぶんの人口を持つ天体が無ければ""を返す（＝移民不可）。
-func find_migration_source(amount: float, exclude_id: String = "") -> String:
+## MIGRATION_SOURCE_MIN_POPULATION未満の天体は供給元候補にしない（無ければ""＝移民不可）。
+func find_migration_source(exclude_id: String = "") -> String:
 	var best_id: String = ""
 	var best_pop: float = 0.0
 	for body_id in zones.keys():
 		if body_id == exclude_id:
 			continue
 		var pop: float = zones[body_id].population
-		if pop > best_pop:
+		if pop >= MIGRATION_SOURCE_MIN_POPULATION and pop > best_pop:
 			best_pop = pop
 			best_id = body_id
-	if best_pop < amount:
-		return ""
 	return best_id
+
+## 1回の移民船で供給元から実際に引く人口。移民船建造技術のLv別上限
+## （Research.population_per_ship()）と、供給元人口のMIGRATION_SOURCE_MAX_SHARE（20%）の
+## 小さい方にする──技術上限だけで引くと、供給元の人口を大きく削ってしまう
+## （MIGRATION_SOURCE_MIN_POPULATION導入前の火星枯渇バグ）。
+func migration_transfer_amount(source_id: String) -> float:
+	if not zones.has(source_id):
+		return 0.0
+	return min(Research.population_per_ship(), zones[source_id].population * MIGRATION_SOURCE_MAX_SHARE)
 
 func remove_population(body_id: String, amount: float) -> void:
 	var zone: Dictionary = get_zone(body_id)
@@ -677,6 +693,34 @@ func _on_event_completed(event_id: String) -> void:
 	if FARM_HARVEST_EVENT_TARGETS.has(event_id):
 		add_population(FARM_HARVEST_EVENT_TARGETS[event_id], FARM_HARVEST_POPULATION_BONUS)
 
+## スノーライン以遠の管理区域は寒冷環境のぶん維持費が嵩む（design/habitation.md
+## 「光熱反射メガストラクチャー」節のA案、ユーザー提案2026-08-10・実装2026-08-11）。
+## fungal_reinforce Lv3のsnow_line_bonus_multiplier()と同じ「スノーライン以遠かどうか」の
+## 二値判定に揃え、寒さの度合いでは連続的に変えないフラット倍率にしてある（連続的な
+## 環境severity比例にすると、光熱反射メガストラクチャーの緩和効果と接続する際に
+## 「反射でどれだけ緩和されたか」の設計がより複雑になるため、まずは単純な形にした）。
+## 初期値1.5倍では実プレイで収支が依然黒字（収入455 - 維持費330）のままで経済的な
+## 緊張が弱すぎたというユーザー報告（2026-08-11）を受け3.0倍に引き上げたが、
+## 全菌がmax定着した状態でもなお黒字（収入845 - 維持費660）のままだったため、
+## 「厳しい中で追加の建物を建てるか現状維持かの選択が生まれる」ラインを狙って
+## 5.0倍にさらに引き上げた（同日）。
+const SNOWLINE_UPKEEP_MULTIPLIER := 5.0
+
+## 1天体分の月次EU維持費（total_upkeep()・upkeep_by_body()で共有）。
+func _zone_upkeep(body_id: String) -> float:
+	var zone: Dictionary = zones[body_id]
+	var sum: float = 0.0
+	if zone.cosmo_shell:
+		sum += COSMO_SHELL_UPKEEP
+	for a in zone.areas:
+		if a.structure == "geodesic":
+			sum += GEODESIC_UPKEEP
+		if a.facility != "":
+			sum += float(FACILITIES[a.facility].get("upkeep", 0.0))
+	if Bodies.is_beyond_snow_line(Bodies.find_body(body_id)):
+		sum *= SNOWLINE_UPKEEP_MULTIPLIER
+	return sum
+
 ## 月次のEU維持費合計。FACILITIES[key].upkeep・GEODESIC_UPKEEP・COSMO_SHELL_UPKEEPは
 ## データとしては元々存在していたが、どこからも参照されておらず実質無料だった
 ## （建てた後は収入だけが積み上がり続け、特にテラフォーミングの完了待ちのように
@@ -685,15 +729,20 @@ func _on_event_completed(event_id: String) -> void:
 func total_upkeep() -> float:
 	var sum: float = 0.0
 	for body_id in zones.keys():
-		var zone: Dictionary = zones[body_id]
-		if zone.cosmo_shell:
-			sum += COSMO_SHELL_UPKEEP
-		for a in zone.areas:
-			if a.structure == "geodesic":
-				sum += GEODESIC_UPKEEP
-			if a.facility != "":
-				sum += float(FACILITIES[a.facility].get("upkeep", 0.0))
+		sum += _zone_upkeep(body_id)
 	return sum
+
+## 天体別の維持費内訳（ユーザー提案：show_economy()の産出リストと対にする表示用）。
+## Bodies.all_bodies()の並び順（太陽系の内側から外側）に揃え、維持費が0の天体は含めない。
+func upkeep_by_body() -> Array:
+	var result: Array = []
+	for body in Bodies.all_bodies():
+		if not zones.has(body.id):
+			continue
+		var upkeep: float = _zone_upkeep(body.id)
+		if upkeep > 0.0:
+			result.append({"body_id": body.id, "body_name": body.name, "upkeep": upkeep})
+	return result
 
 ## 暴動条件の優先順位判定（RIOT_REASON_TEXT参照）。空文字列＝どの条件も未成立。
 ## 引数のdiscontent/stabilityは、この月に既に汚染・治安機構・議会の効果まで反映した

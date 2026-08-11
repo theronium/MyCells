@@ -23,6 +23,12 @@ extends Control
 ## コロニー数が多い終盤ほど1フレームの計算量が増えるため描画がカクつく場合がある。
 const SPEED_OPTIONS := [1.0, 10.0, 50.0, 100.0, 200.0, 1000.0, 5000.0]
 
+## ユーザー提案（2026-08-11）：ウィンドウタイトルの「(DEBUG)」表記にビルド識別用の文字列を
+## 添える。コード変更後にゲームを再起動したつもりが実は古いプロセスのままだった、という
+## 事故（GDScriptの変更はホットリロードされない場合がある）に気付けるようにするための
+## 目印。値を変えるたびにウィンドウタイトルが変わるので、変更ごとに手で更新する。
+const DEBUG_BUILD_TAG := "build-2026-08-11g"
+
 @onready var _tech_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/TechButton
 @onready var _species_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/SpeciesButton
 @onready var _survey_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/SurveyButton
@@ -76,6 +82,9 @@ const _EVENTS_BUTTON_LABEL := "イベント"
 var _events_glow_tween: Tween
 
 func _ready() -> void:
+	if OS.is_debug_build():
+		get_window().title = "%s [%s]" % [get_window().title, DEBUG_BUILD_TAG]
+
 	for link in [_tech_button, _species_button, _survey_button, _economy_button, _events_button,
 			_history_button, _save_button, _load_button, _help_button, _credits_button,
 			_settings_button, _back_button]:
@@ -429,7 +438,7 @@ func _on_new_game_requested() -> void:
 	HistoryLog.reset()
 	get_tree().reload_current_scene()
 
-func _on_mission_completed(target_id: String, kind: String, species_keys: Array, resource_key: String = "") -> void:
+func _on_mission_completed(target_id: String, kind: String, species_keys: Array, resource_key: String = "", population_amount: float = 0.0) -> void:
 	if kind == "survey":
 		if Bodies.is_swarm(target_id):
 			Bodies.discover_new_body(target_id)
@@ -447,8 +456,11 @@ func _on_mission_completed(target_id: String, kind: String, species_keys: Array,
 			Bodies.mark_colonized(target_id, "・".join(labels))
 	elif kind == "migrate":
 		# research.md「移民実施（ミッションフロー）」：到達→用途を「住」に変更→
-		# habitation.md「管理区域」の効果が起動。
-		Habitation.add_population(target_id, Research.population_per_ship())
+		# habitation.md「管理区域」の効果が起動。population_amountは出発時点で
+		# Habitation.migration_transfer_amount()が決めた実際の輸送量（Missions.
+		# start_migration()参照）で、到着時にResearch.population_per_ship()を
+		# 取り直すと供給元の20%キャップと食い違うため、シグナル経由の値をそのまま使う。
+		Habitation.add_population(target_id, population_amount)
 		Bodies.find_body(target_id)["purpose"] = "住"
 	elif kind == "mine":
 		# target_idは群自身（Bodies.is_swarm()）。発見した新規天体はdiscover_and_start()の

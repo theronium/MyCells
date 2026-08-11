@@ -20,23 +20,23 @@ extends Node
 ## よう満額＋余裕を持たせる。技術開発・建設・移民船（moon_07〜09）のような大きな投資は
 ## 満額を渡さず一部だけにし、実際の採取・時間経過にも意味を持たせる。
 ##
-## 完全な一本道ではなく、同じrequiresを共有する分岐を許容する（例：mars_06は
-## mars_05と同じrequiresのvenus_07とは独立に、プレイヤー操作を待たず自動収束する）。
+## 完全な一本道ではなく、同じrequiresを共有する分岐を許容する（例：mars_10_farm_harvestは
+## mars_05と同じrequiresのvenus_07_metabolism_dispatchとは独立に進行する）。
 ## _active_id（HUD等が表示する「今の目標」）は分岐が複数同時に成立可能な間、CHAIN内で
 ## 先に出てくる方だけが選ばれる（_try_start_next()参照）。プレイヤー操作を必要としない
-## 背景イベント（mars_06等）は、プレイヤー操作が必要な分岐（venus_07等）より後ろに置くことで
-## 「今すぐ何をすればいいか」の表示を占有しないようにする。
+## 背景イベント（mercury_00_heat_warning等）は、プレイヤー操作が必要な分岐より後ろに
+## 置くことで「今すぐ何をすればいいか」の表示を占有しないようにする。
 
 signal event_started(event: Dictionary)
 signal event_completed(event_id: String)
 signal chain_completed()
 ## requiresを満たして「進行中」になった全イベントに1回ずつ発火する（_active_idに
 ## 選ばれるかどうかは問わない）。event_startedは_try_start_next()が選んだ単一の
-## _active_idにしか飛ばないため、mars_06_terraform_complete等「あえて後方に置いて
+## _active_idにしか飛ばないため、mercury_00_heat_warning等「あえて後方に置いて
 ## _active_idを譲る」背景イベント（ファイル冒頭コメント参照）が進行中になっても
 ## ウィンドウが一切立ち上がらず、プレイヤーがその存在に気付けない問題があった
-## （「火星テラフォーミングがイベントに登場してもウィンドウが立ち上がらない」という
-## 指摘）。event_panel.gdがこれも聞いて同じキューに積むことで、_active_idかどうかに
+## （かつては火星テラフォーミングの背景イベントで同じ問題が起きていた、という指摘）。
+## event_panel.gdがこれも聞いて同じキューに積むことで、_active_idかどうかに
 ## 関わらず「進行中になった」ことを漏れなく通知する。
 signal event_became_reachable(event: Dictionary)
 
@@ -407,7 +407,7 @@ static var CHAIN := [
 	{
 		"id": "venus_07_metabolism_dispatch",
 		"title": "金星テラフォーミング：菌を送り込む",
-		## requiresはmars_05_dispatch（火星の基本定着完了、mars_06/mars_10と同じ分岐点）にする。
+		## requiresはmars_05_dispatch（火星の基本定着完了、mars_10と同じ分岐点）にする。
 		## 以前はsnow_04_jupiter_colonize（火星スノーラインチェーンの末尾）まで一本化していたが、
 		## 経済シミュレーションで検証したところ、木星到達には航続距離Lv2・Lv3の研究
 		## （合計18000EU、無報酬）に加えて木星への輸送だけで片道約270日（chronos発、造船所
@@ -445,8 +445,13 @@ static var CHAIN := [
 	{
 		"id": "venus_09_terraform_complete",
 		"title": "金星テラフォーミング：大気収束を待つ",
-		## mars_06_terraform_complete同様、「完了」ではなく「待つ」にしている理由は
-		## そちらのコメント参照（進行中の間もこのtitleがそのまま表示されるため）。
+		## この文言はevent_panel.gdの達成ポップアップ（"達成：%s"）でも使い回されるため、
+		## 完了前は「待つ」、達成後は「達成：〜大気収束を待つ」となる。ここに「完了」を
+		## 置くと、進行中（未達成）の間もこのtitleがHUDの「目標：」・detail_panel.gdの
+		## 🎯ヒント・イベント一覧にそのまま表示され、「まだ終わっていないのに完了と
+		## 表示される」誤解の原因になる（実際にはBodies.apply_terraform_progress()が
+		## 軸を収束させ、atmosphere_typeがearth_likeになった時点で初めてcheck()が
+		## trueになる）。
 		"body": "大気産生種・硫黄代謝種の働きで、気温・気圧・酸性が少しずつ地球圏水準へ収束していきます。完了まで、時間経過（速度倍率を上げると早く進みます）で待ちましょう。",
 		"requires": "venus_08_species_emerged", "target_id": "venus",
 		"check": func() -> bool:
@@ -705,25 +710,6 @@ static var CHAIN := [
 			return Colonies.has_colony("neptune"),
 		"celebration_body": "海王星に菌が定着しました。航続距離拡張Lv6により、冥王星やカイパーベルトを含む太陽系のあらゆる天体に手が届くようになっています。",
 	},
-	{
-		"id": "mars_06_terraform_complete",
-		"title": "火星テラフォーミング：大気収束を待つ",
-		## この文言はevent_panel.gdの達成ポップアップ（"達成：%s"）でも使い回されるため、
-		## 完了前は「待つ」、達成後は「達成：〜大気収束を待つ」となる。以前はここに
-		## 「火星テラフォーミング：完了」を置いていたが、進行中（未達成）の間もこの
-		## titleがHUDの「目標：」・detail_panel.gdの🎯ヒント・イベント一覧にそのまま
-		## 表示されるため、「まだ終わっていないのに完了と表示される」誤解の原因になっていた
-		## （実際にはBodies.apply_terraform_progress()が月0.6%ずつ軸を収束させ、進捗100%で
-		## atmosphere_typeがearth_likeになった時点で初めてcheck()がtrueになる）。
-		##
-		## requiresはmars_05_dispatchのまま（venus_07と同じ）だが、CHAINの末尾に置くことで
-		## _try_start_next()がvenus_07側を優先して_active_idに選ぶ（ファイル冒頭コメント
-		## 参照）。プレイヤー操作は要らないので、HUDの「今の目標」表示を占有しなくてよい。
-		"body": "定着を維持し続けると、光合成株から大気産生種が発現し、火星の大気組成が少しずつ地球型へ収束していきます──大気産生種が発現するまでは進捗が動きません。時間経過（速度倍率を上げると早く進みます）で待ちましょう。金星の作業と並行して進みます。",
-		"requires": "mars_05_dispatch", "target_id": "mars",
-		"check": func() -> bool:
-			return Bodies.find_body("mars").get("atmosphere_type", "") == "earth_like",
-	},
 	## 惑星連盟（design/habitation.md「惑星連盟と通信ネットワーク」）。requiresはmoon_09の
 	## まま（月チェーンの完了だけを前提にする）にして、checkが月・火星・金星3天体の人口を
 	## 独立に見る――火星・金星の移民自体は本チェーンに専用ステップが無く、既存の
@@ -807,7 +793,7 @@ static var CHAIN := [
 	## 新規メカニクスを増やさずこの最小限のガイドイベントだけを追加する。
 	##
 	## requiresはtutorial_05_cruising_range（航続距離Lv1で水星が到達可能になる時点）だが、
-	## 配列上はCHAIN末尾に置く──mars_06_terraform_complete等と同じ「背景イベント」扱いで、
+	## 配列上はCHAIN末尾に置く──プレイヤー操作を必要としない「背景イベント」扱いで、
 	## 手前の一本道（tutorial_02_survey_trojans等）から_active_idを奪わないようにする
 	## （ファイル冒頭コメント「後方に置くほど_active_idを譲る」参照）。event_became_
 	## reachable経由で一度だけポップアップ通知され、_active_idにはならない。
@@ -939,7 +925,7 @@ func reachable_hint_tech() -> Array:
 ## "進行中"はevent.id == _active_idではなく、requiresが満たされているかどうかで判定する。
 ## 分岐（ファイル冒頭コメント参照）がある場合、_active_idはCHAIN内で先に出てくる方
 ## （プレイヤー操作が要る方）にしか付かないため、_active_id一致だけで判定すると
-## 背景で並行進行中の方（mars_06等）が実際には進行中なのに「未開始・要：（既に完了済の
+## 背景で並行進行中の方（mercury_00_heat_warning等）が実際には進行中なのに「未開始・要：（既に完了済の
 ## イベント）達成」と表示されてしまう（要求は満たしているのに、という誤解の元になる）。
 func chain_status() -> Array:
 	var result: Array = []
@@ -997,7 +983,7 @@ func load_save_state(data: Dictionary) -> void:
 ## ブロックされている（requires未達 or check()がまだfalse）イベントは、以前はそこで
 ## for文全体をbreakしてスキャンを打ち切っていたが、これだとCHAIN内の分岐（ファイル冒頭
 ## コメント参照）で、片方が長時間ブロックされている間もう片方が既に完了していても
-## 検出できなかった（例：mars_06が収束待ちの間、先に済んだvenus_07が拾われない）。
+## 検出できなかった（例：mars_10_farm_harvestが農場待ちの間、先に済んだvenus_07が拾われない）。
 ## continueでその項目だけ読み飛ばし、残り全項目を毎回スキャンすることで、分岐を
 ## 独立に進行させる。
 ##

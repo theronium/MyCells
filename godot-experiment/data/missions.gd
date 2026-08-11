@@ -3,7 +3,11 @@ extends Node
 ## gameloop.md「小天体・トロヤ群での調査フロー」+ ②スフィア放出 相当。
 ## 標準速度: 基本10日 + 地球との軌道月差×2日。FTL(系内高速航行)は将来、研究ツリー解放で短縮予定。
 
-signal mission_completed(target_id: String, kind: String, species_keys: Array, resource_key: String)
+## population_amountはkind=="migrate"専用（他kindは0.0）。到着時に加算する人口を出発時点の
+## Habitation.migration_transfer_amount()に固定するため、完了時にmain.gdが
+## Research.population_per_ship()を取り直さず済むよう、シグナルで直接運ぶ（habitation.gd
+## MIGRATION_SOURCE_MIN_POPULATION参照）。
+signal mission_completed(target_id: String, kind: String, species_keys: Array, resource_key: String, population_amount: float)
 signal missions_changed()
 
 const EARTH_ORBIT_MONTHS := 12.0
@@ -73,9 +77,12 @@ func _travel_days_from(origin_id: String, target_body: Dictionary) -> int:
 	var target_months: float = Bodies.get_orbit_months(target_body)
 	var origin_months: float = Bodies.get_orbit_months(Bodies.find_body(origin_id))
 	var diff: float = abs(target_months - origin_months)
-	# 短距離ワープドライブ等（Research.travel_time_multiplier()）は軌道差分にのみ効く。
-	# BASE_DAYSは積み込み等の固定オーバーヘッドとして短縮対象に含めない。
-	return int(BASE_DAYS + diff * DAYS_PER_MONTH_DIFF * Research.travel_time_multiplier())
+	var raw_days: float = diff * DAYS_PER_MONTH_DIFF
+	# 短距離・中距離ワープドライブ等（Research.travel_time_multiplier()）は軌道差分にのみ効く。
+	# BASE_DAYSは積み込み等の固定オーバーヘッドとして短縮対象に含めない。中距離ワープドライブは
+	# 倍率適用前の換算日数（BASE_DAYS + raw_days）が閾値以上の区間にのみ効くため、その基準と
+	# なる未短縮の日数をtravel_time_multiplier()に渡す。
+	return int(BASE_DAYS + raw_days * Research.travel_time_multiplier(BASE_DAYS + raw_days))
 
 ## detail_panel.gdのボタン文言プレビュー用。実際にミッションを開始する際は、出発地と
 ## 日数がずれないようcalc_travel_origin()を1回だけ呼んで両方に使う（start_survey等参照）。
@@ -142,30 +149,35 @@ func start_dispatch(body: Dictionary, species_keys: Array, species_labels: Array
 ## 航行の枠組みを人間輸送に流用）。Habitation.can_migrate()で居住区の空き容量・
 ## 移民船建造技術のLv1以上を確認済みであることが前提（main.gd呼び出し側で判定する）。
 ##
-## 運ぶ人口はHabitation.find_migration_source()でその時点最多人口の天体（行き先自身は除く）
-## から選び、EUと同じく出発時点で即座に引く（Missions.DISPATCH_COST等と同じ「コストは
-## 即時徴収・完了は日数待ち」パターン）。以前は送り出し元から人口を引かずHabitation.
-## add_population()で目的地に人口を足すだけだったため、地球の人口が全く減らないまま
-## 無から人口が湧く不具合になっていた。
+## 運ぶ人口はHabitation.find_migration_source()でその時点最多人口の天体（行き先自身は除く、
+## かつMIGRATION_SOURCE_MIN_POPULATION以上の天体）から選び、EUと同じく出発時点で即座に引く
+## （Missions.DISPATCH_COST等と同じ「コストは即時徴収・完了は日数待ち」パターン）。以前は
+## 送り出し元から人口を引かずHabitation.add_population()で目的地に人口を足すだけだったため、
+## 地球の人口が全く減らないまま無から人口が湧く不具合になっていた。
+##
+## 実際に引く量はHabitation.migration_transfer_amount()（技術上限と供給元人口20%の小さい方）。
+## 到着時に同じ量を目的地へ足す必要があるため、mission_completedシグナルで運べるよう
+## population_amountとしてミッション情報に保持する（ユーザー報告2026-08-11：火星が
+## 供給元に選ばれ続けて人口が0まで枯渇したバグへの対応）。
 func start_migration(body: Dictionary) -> bool:
 	## 航続距離判定より先にsource_idを決める必要がある（in_cruising_range()のfrom_id用）。
 	## 移民船は実在する人口を運ぶため、行き先に近い他天体の造船所を経由して瞬間移動した
 	## かのような判定にはできない（ユーザー指摘2026-08-11：「木星の造船所から一気に人を
 	## 送れてしまうのはおかしい」）──in_cruising_range()のfrom_id引数のコメント参照。
-	var amount: float = Research.population_per_ship()
-	var source_id: String = Habitation.find_migration_source(amount, body.id)
+	var source_id: String = Habitation.find_migration_source(body.id)
 	if source_id == "":
 		return false
 	if not in_cruising_range(body, source_id):
 		return false
 	if not Economy.spend_all(MIGRATE_COST, MIGRATE_METAL_COST, MIGRATE_RARE_COST):
 		return false
+	var amount: float = Habitation.migration_transfer_amount(source_id)
 	Habitation.remove_population(source_id, amount)
 	var origin_id := source_id
 	var days := _travel_days_from(origin_id, body)
 	active.append({
 		"uid": _next_uid, "target_id": body.id, "target_name": body.name, "kind": "migrate",
-		"origin_id": origin_id,
+		"origin_id": origin_id, "population_amount": amount,
 		"species_keys": [], "species_labels": [], "days_left": days, "total_days": days,
 	})
 	_next_uid += 1
@@ -230,6 +242,6 @@ func tick_day() -> void:
 			remaining.append(m)
 	active = remaining
 	for m in completed:
-		mission_completed.emit(m.target_id, m.kind, m.get("species_keys", []), m.get("resource_key", ""))
+		mission_completed.emit(m.target_id, m.kind, m.get("species_keys", []), m.get("resource_key", ""), m.get("population_amount", 0.0))
 	if completed.size() > 0:
 		missions_changed.emit()

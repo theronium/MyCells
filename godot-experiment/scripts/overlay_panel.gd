@@ -128,7 +128,9 @@ func show_economy() -> void:
 
 	content.add_child(HSeparator.new())
 	if upkeep > 0.0:
-		_add_label("施設・ドーム・コスモシェルの維持費合計：-%d/月" % int(upkeep))
+		_add_label("施設・ドーム・コスモシェルの維持費（-%d/月・天体別）" % int(upkeep), true)
+		for entry in Habitation.upkeep_by_body():
+			_add_label("%s：-%d/月" % [entry.body_name, int(entry.upkeep)])
 	visible = true
 
 ## detail_panel.gd _cost_text()と同じ表記規則（EUは常時表示、金属・レアは0なら省略）。
