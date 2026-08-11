@@ -182,7 +182,6 @@ const RIOT_GUIDANCE_TEXT := {
 
 const GEODESIC_COST := 4000.0
 const GEODESIC_UPKEEP := 20.0
-const COSMO_SHELL_UPKEEP := 200.0
 ## ジオデシックドームは「金属・レアとも中」。コスモシェルは天体全体を覆う分、
 ## 下のcosmo_shell_metal/rare_cost()がこの単価にエリア数を掛けて自然に「大・大」になる
 ## （EU側のGEODESIC_COST×area_count×COSMO_SHELL_DISCOUNTと同じ考え方）。
@@ -214,6 +213,16 @@ func cosmo_shell_metal_cost(body_id: String) -> float:
 func cosmo_shell_rare_cost(body_id: String) -> float:
 	var area_count: int = Bodies.area_count(Bodies.find_body(body_id))
 	return GEODESIC_RARE_COST * float(area_count) * COSMO_SHELL_DISCOUNT
+
+## 維持費も建設コストと同じ「GEODESIC_UPKEEP×エリア数×COSMO_SHELL_DISCOUNT」に揃える。
+## 以前は固定200EUだったため、エリア数が10未満（200÷GEODESIC_UPKEEP(20)が損益分岐点）の
+## 天体では、ジオデシックを個別に建てるより維持費が高くつき、コスモシェルの「一括投資で
+## 15%割安」という建設コスト側の設計意図と矛盾していた（ユーザー指摘2026-08-11：
+## ガニメデ7枠ドーム5建物1100 vs カリスト6枠シェル4建物1325で、シェルの方が高くつき
+## EU節約の動機が無かった）。
+func cosmo_shell_upkeep(body_id: String) -> float:
+	var area_count: int = Bodies.area_count(Bodies.find_body(body_id))
+	return GEODESIC_UPKEEP * float(area_count) * COSMO_SHELL_DISCOUNT
 
 ## body_id -> {cosmo_shell: bool, areas: Array, population: float, stability: float}。
 ## areasの各要素は{structure: ""|"geodesic", facility: ""|FACILITIES.keys()}の2層構造――
@@ -711,7 +720,7 @@ func _zone_upkeep(body_id: String) -> float:
 	var zone: Dictionary = zones[body_id]
 	var sum: float = 0.0
 	if zone.cosmo_shell:
-		sum += COSMO_SHELL_UPKEEP
+		sum += cosmo_shell_upkeep(body_id)
 	for a in zone.areas:
 		if a.structure == "geodesic":
 			sum += GEODESIC_UPKEEP
@@ -721,7 +730,7 @@ func _zone_upkeep(body_id: String) -> float:
 		sum *= SNOWLINE_UPKEEP_MULTIPLIER
 	return sum
 
-## 月次のEU維持費合計。FACILITIES[key].upkeep・GEODESIC_UPKEEP・COSMO_SHELL_UPKEEPは
+## 月次のEU維持費合計。FACILITIES[key].upkeep・GEODESIC_UPKEEP・cosmo_shell_upkeep()は
 ## データとしては元々存在していたが、どこからも参照されておらず実質無料だった
 ## （建てた後は収入だけが積み上がり続け、特にテラフォーミングの完了待ちのように
 ## プレイヤー操作が無い期間にEU・金属・レアが使い道なく溜まり続ける一因になっていた）。
