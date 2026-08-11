@@ -398,17 +398,22 @@ func construction_blocked_by_heat(body_id: String) -> bool:
 	var axes: Dictionary = body.get("axes", {})
 	return float(axes.get("temp", 0.0)) > EXTREME_HEAT_THRESHOLD
 
-func can_build_geodesic_at(body_id: String, area_index: int) -> bool:
+## エリア施設・ジオデシックドーム・コスモシェルの建設可否に共通する前提条件
+## （探査済み・コロニーあり・航続距離内）。エウロパ・金星のように最初から菌が定着済みの
+## 天体は、探査・派遣を経由しないためMissions.in_cruising_range()を一度も通らない。
+## 航続距離拡張が追いついていない段階でもドーム・造船所を建ててしまえる抜け穴だった
+## （ユーザー報告2026-08-11：「エウロパは菌が定住していてジオデシックドームイベント後
+## すぐに造船所が作れてしまう」）ため、建設可否を判定する全関数がこのチェックを通す
+## 必要がある――過去に一部の関数だけ抜けていたことがあるため、共通ヘルパーに切り出した。
+func _construction_prereqs_met(body_id: String) -> bool:
 	if not Bodies.find_body(body_id).get("explored", false):
 		return false
 	if not Colonies.has_colony(body_id):
 		return false
-	## エウロパ・金星のように最初から菌が定着済みの天体は、探査・派遣を経由しないため
-	## missions.gdのin_cruising_range()チェックを一度も通らない。航続距離拡張が
-	## 追いついていない段階でもドーム・造船所を建ててしまえる抜け穴だった（ユーザー
-	## 報告2026-08-11：「エウロパは菌が定住していてジオデシックドームイベント後すぐに
-	## 造船所が作れてしまう」）ため、建設側にも同じ判定を通す。
-	if not Missions.in_cruising_range(Bodies.find_body(body_id)):
+	return Missions.in_cruising_range(Bodies.find_body(body_id))
+
+func can_build_geodesic_at(body_id: String, area_index: int) -> bool:
+	if not _construction_prereqs_met(body_id):
 		return false
 	if Research.level_of("geodesic_dome") <= 0:
 		return false
@@ -448,13 +453,7 @@ func build_geodesic_at(body_id: String, area_index: int) -> bool:
 func can_build_at(body_id: String, area_index: int, facility_key: String, target_body_id: String = "") -> bool:
 	if not FACILITIES.has(facility_key):
 		return false
-	if not Bodies.find_body(body_id).get("explored", false):
-		return false
-	if not Colonies.has_colony(body_id):
-		return false
-	## can_build_geodesic_at()と同じ理由（既に菌が定着済みの天体は探査・派遣を経由せず
-	## in_cruising_range()を一度も通らないため、建設側にも同じ判定を通す）。
-	if not Missions.in_cruising_range(Bodies.find_body(body_id)):
+	if not _construction_prereqs_met(body_id):
 		return false
 	var spec: Dictionary = FACILITIES[facility_key]
 	var req_tech: String = spec.get("requires_tech", "")
@@ -541,12 +540,7 @@ func thermal_reflector_bonus(target_body_id: String) -> float:
 ## 「トリガー条件・コスモシェルの規模」）。既存のジオデシックへの投資は持ち越されない
 ## （アップグレード時の扱い＝A案、コスト減免ロジックは作らない）。
 func can_build_cosmo_shell(body_id: String) -> bool:
-	if not Bodies.find_body(body_id).get("explored", false):
-		return false
-	if not Colonies.has_colony(body_id):
-		return false
-	## can_build_geodesic_at()と同じ理由。
-	if not Missions.in_cruising_range(Bodies.find_body(body_id)):
+	if not _construction_prereqs_met(body_id):
 		return false
 	if Research.level_of("cosmo_shell") <= 0:
 		return false

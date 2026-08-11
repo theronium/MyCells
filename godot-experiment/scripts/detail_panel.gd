@@ -226,6 +226,15 @@ func _update_event_glow(body: Dictionary) -> void:
 		var mining_active: bool = "mine" in hint_actions and _mining_button.visible
 		_mining_glow_tween = _apply_glow(_mining_button, mining_active, _mining_glow_tween)
 
+## _update_action_button()の4つの分岐で共通の「航続距離外ならボタン文言に追記して
+## 無効化する」パターン。in_range==falseのときだけ書き換え、その判定結果をそのまま
+## 返す（呼び出し側がelifで資源不足チェック等に繋げられるように）。
+func _gate_action_button_range(button: LinkButton, in_range: bool) -> bool:
+	if not in_range:
+		button.text += "（航続距離外）"
+		button.disabled = true
+	return in_range
+
 func _update_action_button(body: Dictionary) -> void:
 	var mission = _active_mission_for(body.id)
 	if mission != null:
@@ -268,10 +277,7 @@ func _update_action_button(body: Dictionary) -> void:
 		action_button.text = "発｜調査船を送る・新規発見（%s・%d日）" % [
 			survey_cost, Missions.calc_travel_days(body)
 		]
-		if not in_range:
-			action_button.text += "（航続距離外）"
-			action_button.disabled = true
-		elif not can_afford_survey:
+		if _gate_action_button_range(action_button, in_range) and not can_afford_survey:
 			action_button.text += "（資源不足）"
 			action_button.disabled = true
 		action_button.visible = true
@@ -285,10 +291,7 @@ func _update_action_button(body: Dictionary) -> void:
 		action_button.text = "調査船を送る（%s・%d日）" % [
 			survey_cost, Missions.calc_travel_days(body)
 		]
-		if not in_range:
-			action_button.text += "（航続距離外）"
-			action_button.disabled = true
-		elif not can_afford_survey:
+		if _gate_action_button_range(action_button, in_range) and not can_afford_survey:
 			action_button.text += "（資源不足）"
 			action_button.disabled = true
 		action_button.visible = true
@@ -304,9 +307,7 @@ func _update_action_button(body: Dictionary) -> void:
 		## 実際に届くことは無いが、ボタンが有効なまま押せてしまうのは「押しても無言で
 		## 何も起きない」既知の悪いパターン（このファイル・overlay_panel.gdの他所と同じ
 		## 理由）だったため、ここでも事前に弾く。
-		if not in_range:
-			action_button.text += "（航続距離外）"
-			action_button.disabled = true
+		_gate_action_button_range(action_button, in_range)
 		action_button.visible = true
 		_bind_action(request_dispatch)
 	else:
@@ -314,9 +315,7 @@ func _update_action_button(body: Dictionary) -> void:
 		action_button.text = "増援を送る（1株あたり%s・%d日）" % [
 			dispatch_cost, Missions.calc_travel_days(body)
 		]
-		if not in_range:
-			action_button.text += "（航続距離外）"
-			action_button.disabled = true
+		_gate_action_button_range(action_button, in_range)
 		action_button.visible = true
 		_bind_action(request_dispatch)
 
