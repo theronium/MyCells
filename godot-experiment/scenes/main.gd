@@ -27,17 +27,19 @@ const SPEED_OPTIONS := [1.0, 10.0, 50.0, 100.0, 200.0, 1000.0, 5000.0]
 ## 添える。コード変更後にゲームを再起動したつもりが実は古いプロセスのままだった、という
 ## 事故（GDScriptの変更はホットリロードされない場合がある）に気付けるようにするための
 ## 目印。値を変えるたびにウィンドウタイトルが変わるので、変更ごとに手で更新する。
-const DEBUG_BUILD_TAG := "build-2026-08-11g"
+const DEBUG_BUILD_TAG := "build-2026-08-12b"
 
 @onready var _tech_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/TechButton
-@onready var _species_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/SpeciesButton
 @onready var _survey_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/SurveyButton
 @onready var _economy_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/EconomyButton
 @onready var _events_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/EventsButton
 @onready var _history_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/HistoryButton
 @onready var _save_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/SaveButton
 @onready var _load_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/LoadButton
-@onready var _help_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/HelpButton
+## 以前はLinkButton（ヘルプ本文を直接開くだけ）だったが、菌種一覧との内容重複と
+## ヘッダーの過密（ユーザー指摘2026-08-12）を解消するため、MenuButton（プルダウン）に
+## 変更し「菌種図鑑」もここへ統合した（_setup_help_menu()参照）。
+@onready var _help_button: MenuButton = $VBoxRoot/MenuBar/MenuHBox/HelpButton
 @onready var _credits_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/CreditsButton
 @onready var _settings_button: LinkButton = $VBoxRoot/MenuBar/MenuHBox/SettingsButton
 @onready var _view_label: Label = $VBoxRoot/MenuBar/MenuHBox/ViewLabel
@@ -87,10 +89,11 @@ func _ready() -> void:
 	if OS.is_debug_build() and not get_window().title.ends_with("[%s]" % DEBUG_BUILD_TAG):
 		get_window().title = "%s [%s]" % [get_window().title, DEBUG_BUILD_TAG]
 
-	for link in [_tech_button, _species_button, _survey_button, _economy_button, _events_button,
-			_history_button, _save_button, _load_button, _help_button, _credits_button,
+	for link in [_tech_button, _survey_button, _economy_button, _events_button,
+			_history_button, _save_button, _load_button, _credits_button,
 			_settings_button, _back_button]:
 		UiStyle.style_link(link)
+	_setup_help_menu()
 
 	## ユーザー指摘（2026-08-10）：HUDのSpeedOptionが右上（HBoxのSpacerで押し出された
 	## 最右）に置かれているため、OSウィンドウの✕（閉じる）ボタンと近く、誤って
@@ -118,14 +121,12 @@ func _ready() -> void:
 	_update_speed_hint()
 
 	_tech_button.pressed.connect(overlay.show_tech_tree)
-	_species_button.pressed.connect(overlay.show_species)
 	_survey_button.pressed.connect(overlay.show_survey)
 	_economy_button.pressed.connect(overlay.show_economy)
 	_events_button.pressed.connect(overlay.show_events)
 	_history_button.pressed.connect(overlay.show_history)
 	_save_button.pressed.connect(overlay.show_save)
 	_load_button.pressed.connect(overlay.show_load)
-	_help_button.pressed.connect(overlay.show_help)
 	_credits_button.pressed.connect(overlay.show_credits)
 	_settings_button.pressed.connect(overlay.show_settings)
 	## 衛星ビューで開いていた詳細パネルを引き継いで太陽系マップに戻ると、戻り先とは
@@ -182,6 +183,26 @@ func _ready() -> void:
 	Events.event_started.connect(func(_event): _update_objective_label())
 	Events.chain_completed.connect(_update_objective_label)
 	_update_objective_label()
+
+## HELPメニュー（❓ HELP、MenuButton）の項目一覧。以前は「菌種」ボタンと「❓ HELP」
+## ボタンが別々に並び、HELP側の「基本株の特性」ブロックが菌種一覧と丸ごと重複していた
+## （ユーザー指摘2026-08-12：「ヘッダーメニューの菌種とHELPは重複があるのとごちゃごちゃ
+## になりがち」）。菌種一覧をHELP側へ統合し、残りの内容も種類ごとに分けてプルダウン化した。
+const _HELP_MENU_ITEMS := ["菌種図鑑", "表示アイコンの見方", "プレイのヒント", "建造物図鑑"]
+
+func _setup_help_menu() -> void:
+	UiStyle.style_menu_button(_help_button)
+	var popup: PopupMenu = _help_button.get_popup()
+	for i in range(_HELP_MENU_ITEMS.size()):
+		popup.add_item(_HELP_MENU_ITEMS[i], i)
+	popup.id_pressed.connect(_on_help_menu_selected)
+
+func _on_help_menu_selected(id: int) -> void:
+	match id:
+		0: overlay.show_species()
+		1: overlay.show_help_icons()
+		2: overlay.show_help_tips()
+		3: overlay.show_facilities()
 
 ## 金星・エウロパ・地球圏（起点）は最初から運用中という設定（bodies.gdのフレーバー文参照）。
 ## Colonies側は実行時状態のみでセーブされないため、起動のたびにここで復元する。

@@ -229,3 +229,60 @@ ADAPTATIONS／進化種のしきい値と照らし合わせ、レンジが閾値
 記録すること。`Events._completed`・`_active_id`の変化を`event_completed`/
 `event_started`シグナルのログで追えるようにしておくと、再現時に原因を
 特定しやすくなる。
+
+## フォント／テキスト表示
+
+### 13. `--headless`はダミーレンダラーのため、Controlの実寸（フォント計量込み）の検証には使えない
+
+**症状**：メニューバーの「❓ HELP」（`LinkButton`から`MenuButton`へ変更）だけ、
+横に並ぶ他のLinkButtonより数px下にテキストがズレて見える（ユーザー指摘2026-08-12：
+「HELPメニュー位置が下がってしまう」）。
+
+**誤診の経緯**：`Button.flat`は背景の描画のみを止め、`get_minimum_size()`が使う
+「normal」StyleBoxの余白（content_margin）には無効という正しい仮説を最初に立て、
+`StyleBoxEmpty`上書きで対策した。だが`--headless --path . --quit-after N`で
+`position`/`size`/`get_minimum_size()`をprint検証したところ、`LinkButton`と
+`MenuButton`で完全に同じ値が返り「効果が無い」ように見えたため、**この対策を
+棄却**してしまった。代わりに`Font.has_char()`で「❓/📜/⚙が既定フォントに無く
+フォールバックフォントで描画される」という別の事実（これ自体は真）を見つけ、
+絵文字を削除する対策に切り替えたが、症状は変わらなかった（ユーザー報告
+「変わっていません」）。
+
+**`--headless`が偽陰性を出した理由**：`--headless`はレンダリングサーバーを`dummy`
+ドライバで動かすため、`get_theme_stylebox()`/フォントメトリクスに基づく
+`get_minimum_size()`の計算が実機（GPU）レンダラーと同じ値を返さない。`--headless`を
+外して（ウィンドウは開くが`--quit-after N`で自動終了する）同じprintを実行すると、
+`LinkButton.min=(_, 23)`に対し`MenuButton.min=(_, 31)`と実際には8px差があることが
+判明し、いったんは`StyleBoxEmpty`上書きで解消したように見えた。絵文字のフォールバック
+フォント（`has_char()==false`）は実在する事実だが、これも今回の症状の原因では
+なかった（削除しても直らなかった）。
+
+**本当の原因**：`StyleBoxEmpty`上書き後、`get_global_rect()`で測ると`LinkButton`と
+`MenuButton`の矩形（`position`・`size`とも）は完全に一致していた──それでもユーザーの
+目には依然ズレて見えた（実際にボーダーへ色を付けて矩形を可視化する検証でユーザーが
+特定：「HELPのみがmiddle、他は全てtop」）。**矩形自体は同じでも、`Button`（≒
+`MenuButton`の親）はテキストを矩形の垂直中央に描き、`LinkButton`は垂直上端に描く**、
+という描画位置の既定差が本当の原因だった。この差は`content_margin`（StyleBox）とも
+`flat`とも無関係で、`Button`側に直接上書きできるプロパティも存在しない。矩形の高さが
+行の高さ（40px）まで引き伸ばされている間は、中央寄せと上寄せの差（≒引き伸ばされた
+分の半分）がそのまま可視化されてしまう。
+
+**対策**：
+1. Godot Controlのサイズ・レイアウト（`get_minimum_size()`・`size`・`position`等、
+   フォント計量やStyleBox margin込みの値）を検証する際は、`--headless`のダミー
+   レンダラーの結果を信用しない。`--headless`を外して実レンダラーで同じprintを
+   取り直すこと。`--headless`はスクリプトのパース・実行エラー検出には使えるが、
+   「サイズ・見た目が合っているか」の検証には使えない。
+2. `position`/`size`/`get_minimum_size()`が一致していても、**見た目が一致する保証には
+   ならない**──`Button`系と`LinkButton`のようにコントロール種別ごとに描画時の
+   垂直配置（テキストを矩形内のどこに描くか）の既定が違う場合があるため。数値検証で
+   「矩形は同じ」と確認できても、実際の見た目はユーザーに確認してもらうか、
+   ユーザー提案の「実際にボーダー等に色を付けて見る」ように矩形そのものを可視化する
+   方が、印字した数値より速く・確実に原因を切り分けられる。
+3. `LinkButton`と混在させる`Button`系コントロール（`MenuButton`等）をflat化する場合、
+   `normal`/`hover`/`pressed`/`disabled`/`focus`の全StyleBoxを`StyleBoxEmpty`に上書き
+   しないと`content_margin`が残り続ける（`Button.flat`は描画のみ止め、レイアウト計算
+   には影響しない）が、**それだけでは中央寄せ／上寄せの差は解消しない**。矩形が
+   行の高さぴったりまで引き伸ばされないよう、`size_flags_vertical`を
+   `SIZE_SHRINK_BEGIN`に変更し、矩形自体を文字の自然な高さまで縮めて上詰めで配置する
+   （矩形に引き伸ばし分の余白が無くなれば、中央寄せと上寄せの見た目の差も無くなる）。

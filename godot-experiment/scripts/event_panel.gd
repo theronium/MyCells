@@ -79,6 +79,7 @@ func _ready() -> void:
 	Events.chain_completed.connect(_on_chain_completed)
 	Events.event_became_reachable.connect(_on_event_became_reachable)
 	Habitation.riot_started.connect(_on_riot_started)
+	Colonies.terraform_started.connect(_on_terraform_started)
 
 	# Eventsはオートロードなので先に_ready()が走っており、最初のevent_startedは
 	# 接続前に発火済み。現在アクティブなイベントを取り直して追いつく
@@ -161,6 +162,15 @@ func _on_riot_started(body_id: String, reason: String) -> void:
 	var headline: String = String(Habitation.RIOT_REASON_TEXT.get(reason, "")) % body_name
 	var guidance: String = String(Habitation.RIOT_GUIDANCE_TEXT.get(reason, ""))
 	_enqueue("暴動発生：%s" % body_name, _single_turn("navi", "%s\n\n%s" % [headline, guidance]))
+
+## Colonies.terraform_started用：テラフォーミング進捗が0%から動き出した瞬間に通知する
+## （TODO.md「他の天体もテラフォーミングを実行」の「ゼロ%スタートのUI導線」への対応。
+## _on_riot_started()と同じ、CHAIN外からの一度きりの通知パターン）。
+func _on_terraform_started(body_id: String) -> void:
+	var body_name: String = Bodies.find_body(body_id).get("name", body_id)
+	_enqueue("テラフォーミング開始：%s" % body_name, _single_turn(
+		"navi", "%sで進化した菌の働きにより、大気の改変が始まりました。天体詳細パネルで進捗を確認できます。" % body_name
+	))
 
 func _on_chain_completed() -> void:
 	_enqueue("チュートリアル完了", _single_turn("navi", "基本操作はここまでです。恒星系マップを自由に探索してみましょう。"))

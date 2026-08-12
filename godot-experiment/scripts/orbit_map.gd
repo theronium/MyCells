@@ -70,6 +70,7 @@ func _ready() -> void:
 	Events.chain_completed.connect(_refresh_event_target_marker)
 	Events.event_completed.connect(_on_event_completed_for_log)
 	Habitation.riot_started.connect(_on_riot_started_for_log)
+	Colonies.terraform_started.connect(_on_terraform_started_for_log)
 
 func _process(delta: float) -> void:
 	var scaled_delta: float = delta * speed_multiplier
@@ -519,6 +520,11 @@ func _on_riot_started_for_log(body_id: String, reason: String) -> void:
 	var text: String = String(Habitation.RIOT_REASON_TEXT.get(reason, "")) % body_name
 	var date: Vector3i = _current_date()
 	HistoryLog.record(date.x, date.y, date.z, "riot", text)
+
+func _on_terraform_started_for_log(body_id: String) -> void:
+	var body_name: String = Bodies.find_body(body_id).get("name", body_id)
+	var date: Vector3i = _current_date()
+	HistoryLog.record(date.x, date.y, date.z, "terraform", "%sのテラフォーミングが始まった" % body_name)
 
 func refresh_dot(body_id: String) -> void:
 	for entry in _dots:

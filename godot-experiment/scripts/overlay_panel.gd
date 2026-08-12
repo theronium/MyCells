@@ -246,7 +246,7 @@ func show_history() -> void:
 	if HistoryLog.entries.is_empty():
 		_add_label("まだ記録がありません。")
 	for entry in HistoryLog.entries:
-		var prefix: String = "⚠" if entry.category == "riot" else "🏆"
+		var prefix: String = {"riot": "⚠", "terraform": "🌍"}.get(entry.category, "🏆")
 		_add_label("%d年%d月%d日 %s %s" % [entry.year, entry.month, entry.day, prefix, entry.text], true)
 	visible = true
 
@@ -650,8 +650,12 @@ func _show_tech_detail(tech_id: String) -> void:
 	tech_detail_popup.reset_size()
 	tech_detail_popup.popup_centered()
 
-func show_help() -> void:
-	header_title.text = "❓ ヘルプ — アイコンの見方"
+## 以前は❓HELP1枚に「アイコンの見方・維持費等のヒント・基本株の特性」が全部混在し、
+## 「基本株の特性」ブロックはshow_species()の内容と丸ごと重複していた（ユーザー指摘
+## 2026-08-12）。main.gdのHELPメニュー（MenuButton）から種類ごとに開けるよう分割し、
+## 重複していた基本株ブロックは削除（菌種図鑑＝show_species()を見ればよいため）。
+func show_help_icons() -> void:
+	header_title.text = "❓ 表示アイコンの見方"
 	_clear_content()
 
 	_add_label("居住状況（点の塗り方）")
@@ -674,7 +678,12 @@ func show_help() -> void:
 	_add_label("右上の細いリング＝衛星を持つ天体（詳細パネルから衛星ビューへ移動できる）", true)
 	_add_label("左下の赤い点＝EU収支が赤字（用途・居住状況とは独立した表示）", true)
 	_add_label("水色の破線円（恒星系マップのみ）＝スノーライン。これより外側は氷質の天体が多くなる目安", true)
-	content.add_child(HSeparator.new())
+
+	visible = true
+
+func show_help_tips() -> void:
+	header_title.text = "❓ プレイのヒント"
+	_clear_content()
 
 	_add_label("維持費")
 	_add_label(
@@ -710,16 +719,73 @@ func show_help() -> void:
 		"逆に3株のどれか1つでも欠けた（全滅した等）状態が続くと、適応は一切発現しません。",
 		true
 	)
+	_add_label("菌種ごとの耐性値・産出係数は「菌種図鑑」メニューで確認できます。", true)
+
+	visible = true
+
+## 施設1つ分のコスト表記（detail_panel.gd _cost_textと同型だが、この画面専用の
+## 静的カタログ表示のため独立して持つ――派遣・調査コストと同じ理由でここだけの
+## 簡易ヘルパーにする、_resistance_line同様のファイル冒頭コメント方針参照）。
+func _facility_cost_text(eu: float, metal: float, rare: float) -> String:
+	var text := "⚡%d EU" % int(eu)
+	if metal > 0.0:
+		text += "・⛏️%d" % int(metal)
+	if rare > 0.0:
+		text += "・💎%d" % int(rare)
+	return text
+
+## Habitation.FACILITIESの月次効果フィールドを短い日本語表記へ変換する。フィールドの
+## 有無で対象施設を判定するため、新しい効果フィールドが増えたらここに追記が要る。
+func _facility_effect_text(spec: Dictionary) -> String:
+	var parts: Array = []
+	if spec.has("pollution_per_month"):
+		parts.append("汚染+%.1f/月" % float(spec.pollution_per_month))
+	if spec.has("pollution_reduction_per_month"):
+		parts.append("汚染-%.1f/月" % float(spec.pollution_reduction_per_month))
+	if spec.has("discontent_per_month"):
+		parts.append("不満+%.1f/月" % float(spec.discontent_per_month))
+	if spec.has("discontent_reduction_per_month"):
+		parts.append("不満-%.1f/月" % float(spec.discontent_reduction_per_month))
+	if spec.has("stability_per_month"):
+		parts.append("政情+%.1f/月" % float(spec.stability_per_month))
+	return "・".join(PackedStringArray(parts))
+
+## 建造物図鑑：Habitation.FACILITIES＋ジオデシックドーム／コスモシェル。既存データ
+## （コスト・維持費・効果係数）をそのまま読み上げる形にし、菌種一覧のdescに相当する
+## 新規の説明文は書き起こさない（HELPのプルダウン分割、ユーザー提案2026-08-12）。
+func show_facilities() -> void:
+	header_title.text = "❓ 建造物図鑑"
+	_clear_content()
+
+	_add_label("エリア施設（管理区域の建物スロット1つを使用）", true)
+	for key in Habitation.FACILITIES:
+		var spec: Dictionary = Habitation.FACILITIES[key]
+		var line: String = "%s -- %s・維持費⚡%d/月" % [
+			spec.label,
+			_facility_cost_text(spec.cost, float(spec.get("metal_cost", 0.0)), float(spec.get("rare_cost", 0.0))),
+			int(spec.get("upkeep", 0.0)),
+		]
+		var tech: String = spec.get("requires_tech", "")
+		if tech != "":
+			line += "（要：%s）" % Research.TECH.get(tech, {}).get("name", tech)
+		_add_label(line, true)
+		## 数値フィールド（discontent_per_month等）だけでは表現できない効果（治安機構の
+		## 暴動抑制等）を補足するテキスト。数値の前に出すことで、負の係数だけが目立って
+		## 「意味が無い」ように見える事態を避ける（ユーザー指摘2026-08-12）。
+		var note: String = spec.get("effect_note", "")
+		if note != "":
+			_add_label(note, true)
+		var effect: String = _facility_effect_text(spec)
+		if effect != "":
+			_add_label(effect)
 	content.add_child(HSeparator.new())
 
-	_add_label("基本株の特性（耐性値は影響値と同じ0〜100の尺度）")
-	for strain in Strains.BASE_STRAINS:
-		_add_label("%s -- %s" % [strain.label, strain.desc], true)
-		_add_label("耐性 %s ／ エネルギー%d・増殖%d・金属%d・レア%d" % [
-			_resistance_line(strain.resistance),
-			strain.energy_level, strain.growth_level, strain.metal_level, strain.rare_metal_level,
-		])
-	_add_label("進化種・産出係数の詳細は「菌種一覧」メニューでも確認できます。", true)
+	_add_label("ジオデシックドーム／コスモシェル（テラスフィア環境を提供する被覆。天体の環境自体は書き換えない）", true)
+	_add_label("ジオデシックドーム -- エリア単位。%s・維持費⚡%d/月" % [
+		_facility_cost_text(Habitation.GEODESIC_COST, Habitation.GEODESIC_METAL_COST, Habitation.GEODESIC_RARE_COST),
+		int(Habitation.GEODESIC_UPKEEP),
+	])
+	_add_label("コスモシェル -- 天体全体を一括被覆。ジオデシックドーム単価×エリア数×%d%%（一括投資による割引）" % int(Habitation.COSMO_SHELL_DISCOUNT * 100))
 
 	visible = true
 

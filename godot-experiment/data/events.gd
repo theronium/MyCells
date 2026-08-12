@@ -792,11 +792,22 @@ static var CHAIN := [
 	## ドームが建たない、放射冷却技術が要る」ことを事前に伝える案内だけだったため、
 	## 新規メカニクスを増やさずこの最小限のガイドイベントだけを追加する。
 	##
-	## requiresはtutorial_05_cruising_range（航続距離Lv1で水星が到達可能になる時点）だが、
-	## 配列上はCHAIN末尾に置く──プレイヤー操作を必要としない「背景イベント」扱いで、
-	## 手前の一本道（tutorial_02_survey_trojans等）から_active_idを奪わないようにする
-	## （ファイル冒頭コメント「後方に置くほど_active_idを譲る」参照）。event_became_
-	## reachable経由で一度だけポップアップ通知され、_active_idにはならない。
+	## ユーザー指摘（2026-08-12）：この案内で「テラフォーミングで気温を下げるまで待つ」と
+	## 言っているにもかかわらず、水星はbodies.gdでpurpose=""のままだったため
+	## Colonies._advance_terraform()が動かず、この選択肢が実際には機能していなかった。
+	## purpose="改"に変更（bodies.gd）して火星・金星と同じ仕組みを有効化したので、
+	## checkもRadiative Cooling技術単体ではなくHabitation.construction_blocked_by_heat()
+	## （技術・テラフォーミングどちらの経路でも解消済みならfalseを返す）を見るように変更し、
+	## ダイアログの2つの選択肢が両方とも実際に機能する状態にした。
+	##
+	## 同じ指摘で、requiresがtutorial_05_cruising_range（航続距離Lv1、実質チェーン2番目の
+	## イベント）のままだと案内が早すぎるとの意見があったため、mars_00_fungal_prep
+	## （火星テラフォーミング：菌強化Lv1）の直後へ変更した。「環境がそのままでは定着できない
+	## →対策技術が要る」という教訓を火星で学んだ直後に水星へ展開する形にし、ゲーム序盤の
+	## 最初の技術目標に紐付けるより文脈が整う。配列上はCHAIN末尾に置くのは変更なし──
+	## プレイヤー操作を必要としない「背景イベント」扱いで、手前の一本道から_active_idを
+	## 奪わないようにする（ファイル冒頭コメント「後方に置くほど_active_idを譲る」参照）。
+	## event_became_reachable経由で一度だけポップアップ通知され、_active_idにはならない。
 	{
 		"id": "mercury_00_heat_warning",
 		"title": "水星への定着：高温に注意",
@@ -807,10 +818,10 @@ static var CHAIN := [
 			{"speaker": "navi", "text": "水星は受光面が最高約700Kにも達する灼熱の環境です。ドームは気温・気圧を遮断できますが、遮断した分の熱の逃し場が無いと内部の温度上昇を抑えられません。"},
 			{"speaker": "navi", "text": "技術ツリーで「放射冷却技術」を開発すれば、この建設制限を常時無視できるようになります。テラフォーミングで気温そのものを下げるまで待つ、という選択肢もあります。"},
 		],
-		"requires": "tutorial_05_cruising_range", "target_id": "mercury",
+		"requires": "mars_00_fungal_prep", "target_id": "mercury",
 		"hint_tech": [{"tech_id": "radiative_cooling", "min_level": 1}],
 		"check": func() -> bool:
-			return Research.level_of("radiative_cooling") > 0,
+			return not Habitation.construction_blocked_by_heat("mercury"),
 	},
 ]
 

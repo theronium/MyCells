@@ -58,6 +58,11 @@ const FACILITIES := {
 		"label": "治安機構", "requires_tech": "migrant_ship",
 		"cost": 3000.0, "upkeep": 15.0, "discontent_per_month": 2.0,
 		"metal_cost": 90.0, "rare_cost": 15.0,
+		## 建造物図鑑（overlay_panel.gd show_facilities()）用の補足。discontent_per_month
+		## だけを見ると「不満を増やすだけで意味が無い」ように見えてしまう（ユーザー指摘
+		## 2026-08-12）が、主効果は暴動の発火自体の抑制（monthly_tick()のstabilizer_count==0
+		## 判定、上のコメント参照）で、数値フィールドでは表現できないためテキストで補足する。
+		"effect_note": "暴動の発火自体を抑制する（不満の蓄積そのものは止まらない）",
 	},
 	"comm_relay": {
 		"label": "通信中継施設", "requires_tech": "migrant_ship",

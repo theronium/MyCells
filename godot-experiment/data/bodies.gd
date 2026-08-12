@@ -195,7 +195,13 @@ const AXIS_CLASS_BY_ID := {
 const BODIES_TEMPLATE := [
 	{
 		"id": "mercury", "name": "水星", "orbit_radius": 70.0, "orbit_months": 2.9,
-		"status": "uncolonized", "eu": null, "purpose": "", "explored": false,
+		## purpose="改"（火星・金星と同じテラフォーミング対象）。以前は""のままで、
+		## mercury_00_heat_warning（events.gd）が案内する「テラフォーミングで気温を
+		## 下げるまで待つ」という選択肢が実際には機能しない状態だった（Colonies.
+		## _advance_terraform()はpurpose=="改"の天体だけ動くため）。atmosphere_type
+		## "vacuum"用のATMOSPHERE_TARGETS（大気産生種による新規大気形成）は既に汎用実装
+		## 済みのため、火星と同様この1フィールドの変更だけで有効化できる。
+		"status": "uncolonized", "eu": null, "purpose": "改", "explored": false,
 		"info": "未調査。組成・環境が判明していない。", "radius_km": 2440.0,
 	},
 	{

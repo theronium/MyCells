@@ -8,6 +8,11 @@ extends Node
 ## フィールドを追加するだけで再利用できる。
 
 signal colony_changed(body_id: String)
+## テラフォーミング進捗(body.terraform_progress)が0%から動き出した瞬間（1回のみ）に発火する。
+## TODO.md「他の天体もテラフォーミングを実行」に残っていた「金星のような最初から進行中
+## ではなく、プレイヤーが派遣した瞬間からゼロ%スタートするケースのUI導線」に対応する
+## （Habitation.riot_startedと同じ「発生の瞬間だけ通知」パターン）。
+signal terraform_started(body_id: String)
 
 const INITIAL_POP := 20.0
 const POP_CAP := 1000.0
@@ -104,7 +109,7 @@ func monthly_tick() -> void:
 		body["species_status"] = status
 
 		if body.get("purpose", "") == "改":
-			_advance_terraform(body, colony)
+			_advance_terraform(body_id, body, colony)
 
 		# 適応（フラグ）・進化種の発現（新規populationエントリ）判定。生産計算の後に行うことで、
 		# 今月新しく増えたエントリ・付いたフラグは来月から効果を持つ（同月内の二重反映を避ける）。
@@ -116,7 +121,8 @@ func monthly_tick() -> void:
 ## evolved_species.gdのterraform_axis_group（"atmosphere"＝大気産生種、"sulfur"＝硫黄代謝種等）
 ## ごとに独立して進捗を進める（design/species.md「役割ごとに完了条件の担当が分かれている」）。
 ## 該当グループの進化種が誰もコロニーにいなければ、そのグループの進捗は止まったままになる。
-func _advance_terraform(body: Dictionary, colony: Dictionary) -> void:
+func _advance_terraform(body_id: String, body: Dictionary, colony: Dictionary) -> void:
+	var prev_overall: float = float(body.get("terraform_progress", 0.0))
 	var group_stats: Dictionary = {}  # group -> {weighted_mod_sum, total_pop}
 	for entry in colony.species:
 		var group: String = Evolved.terraform_axis_group(entry.key)
@@ -156,6 +162,10 @@ func _advance_terraform(body: Dictionary, colony: Dictionary) -> void:
 			for group in required_groups:
 				overall = min(overall, float(stored.get(group, 0.0)))
 	body["terraform_progress"] = overall
+	# 金星のような「最初から進行中」の天体はprev_overallが既に0超のため対象外。0%から
+	# 動き出した瞬間（火星・水星等、派遣後にゼロスタートするケース）だけ1回通知する。
+	if prev_overall <= 0.0 and overall > 0.0:
+		terraform_started.emit(body_id)
 
 	Bodies.apply_terraform_progress(body, stored)
 	# 放射線軸はATMOSPHERE_TARGETS（atmosphere_type判定）とは独立にテラスフィア専用で
