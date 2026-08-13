@@ -365,6 +365,34 @@ design未確定のため見送り、後述）。
 - 土星到達前後を促す専用イベント（`events.gd`の`snow_06_warp_drive`が木星前に
   `warp_short`を促すのと同型）は未着手のまま。追加するかは要検討
 
+## 長距離ワープドライブ（実装済み、ユーザー提案）
+
+土星の衛星に基地を置いても天王星まで300日以上かかる、という指摘（2026-08-14）から始まった。
+`warp_mid`をフルレベルにしても土星衛星→天王星は324日で、`warp_mid`と同型の
+「閾値以上に一律倍率」ノードをもう1段足すだけでは海王星・冥王星・カイパーベルトと
+天体が増えるたびにまた1段足す羽目になる。公転周期は距離の1.5乗で伸びる（ケプラーの
+第3法則）ため、`raw_days`（軌道月差ベース）は実際のAU距離差以上に開きが加速し、
+線形倍率では圧縮が追いつかないと判明した。そこで「今後どれだけ遠い天体を追加しても
+最大到達日数がBASE_DAYS込みで100日未満に収まる」ことを目標に、倍率ではなく
+指数飽和カーブへ切り替える`warp_long`を追加した。
+
+- `research.gd`に`warp_long`（長距離ワープドライブ、`requires: warp_mid Lv1`、
+  cost 45000EU・dev_days 75・`travel_saturation_cap: 85.0`・
+  `travel_saturation_scale: 300.0`）を追加
+- `Research.saturated_raw_days(raw_days)`を新設：`cap * (1 - exp(-raw_days / scale))`で
+  `raw_days`を圧縮する。`raw_days`がどれだけ大きくても`cap`（85日）に漸近するため、
+  値が際限なく伸びない。未開発なら`raw_days`をそのまま返す
+- `missions.gd`の`_travel_days_from()`は`Research.level_of("warp_long") > 0`のとき
+  `travel_time_multiplier()`の線形倍率ではなく`saturated_raw_days()`を使う——
+  短距離・中距離ワープドライブとは重ねがけせず、開発後はそちらを置き換える
+  （`cosmo_shell`が`geodesic_dome`を置き換えるのと同じ非加算パターン）
+- 数値確認（`cap=85`・`scale=300`）：火星15日・木星59日・土星（地球起点）86日・
+  天王星（土星起点）93日・海王星（土星起点）94日・冥王星（土星起点）94日・
+  カイパーベルト（土星起点）94日。目標の「最大100日未満」を満たし、天王星以遠は
+  ほぼ`cap`に張り付くため今後さらに遠い天体を追加しても大きく伸びない
+- `cost`/`dev_days`/`travel_saturation_cap`/`travel_saturation_scale`はいずれも
+  初期案の仮値。実プレイでの調整が必要
+
 ## 維持費の天体別内訳表示（実装済み、ユーザー提案）
 
 収支一覧（`overlay_panel.gd`の`show_economy()`）は元々、`Habitation.total_upkeep()`が

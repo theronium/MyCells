@@ -56,6 +56,24 @@ const TECH := {
 			{"cost": 15000.0, "dev_days": 45, "travel_time_mult": 0.4, "min_days_threshold": 100.0},
 		],
 	},
+	## 天王星より先（海王星・冥王星・カイパーベルト、design/gameloop.md「航続距離拡張」）へ
+	## 伸びていく前提だと、warp_mid同様の「閾値以上に一律倍率」パターンをもう1段重ねるだけでは
+	## 天体を追加するたびにまた1段重ねる羽目になる——公転周期は距離の1.5乗で伸びる
+	## （ケプラーの第3法則）ため、raw_days（軌道月差ベース）は実際のAU距離差以上に開きが
+	## 加速し、線形倍率では圧縮が追いつかない（ユーザー指摘2026-08-14）。そこで本技術のみ
+	## 倍率ではなく指数飽和カーブ（saturated_raw_days()、raw_daysがどれだけ大きくても
+	## travel_saturation_capに漸近する）に切り替える。cap=85・scale=300はBASE_DAYS込みの
+	## 上限がどの区間でも100日未満に収まるよう選んだ値（この先どれだけ遠い天体を追加しても
+	## 際限なく伸びない）。短距離・中距離ワープドライブとは重ねがけせず、本技術が完了したら
+	## そちらの倍率を置き換える（cosmo_shellがgeodesic_domeを置き換えるのと同じ非加算パターン）。
+	"warp_long": {
+		"id": "warp_long", "name": "長距離ワープドライブ", "branch": "space",
+		"desc": "軌道差による移動日数の圧縮方式を、距離が伸びるほど圧縮率が指数的に強まる方式へ切り替える（宇宙特有技術ブランチ）。天王星以遠のような超長距離区間でも移動日数はBASE_DAYS込みで100日未満の上限に漸近するため、この先さらに遠い天体が追加されても際限なく伸びることはない。開発後は短距離・中距離ワープドライブの倍率ではなく本技術の圧縮式が使われる（重ねがけではなく置き換え）。",
+		"requires": [{"tech_id": "warp_mid", "min_level": 1}],
+		"levels": [
+			{"cost": 45000.0, "dev_days": 75, "travel_saturation_cap": 85.0, "travel_saturation_scale": 300.0},
+		],
+	},
 	## 恒星系内版の「航続距離」（galaxy.md「検知距離とFTL通信」の恒星間版と対になる発想）。
 	## Bodies.get_distance_from_earth_au()は月0.0026AU・地球トロヤ群/金星/火星が概ね
 	## 0.3〜1AU・小惑星帯が1.4AU台・木星が4.2AU・土星が8.5AU・天王星が18AU・海王星が29AU・
@@ -275,6 +293,19 @@ func travel_time_multiplier(base_unmodified_days: float = INF) -> float:
 			continue
 		mult *= float(level_data["travel_time_mult"])
 	return mult
+
+## 長距離ワープドライブ開発後、軌道差分日数（raw_days）を指数飽和カーブで圧縮する
+## （missions.gd _travel_days_from()から呼ぶ）。travel_time_multiplier()の線形倍率と違い、
+## raw_daysがどれだけ大きくてもtravel_saturation_capに漸近するため、天王星以遠に天体が
+## 増えても値は際限なく伸びない。未開発なら圧縮せずraw_daysをそのまま返す。
+func saturated_raw_days(raw_days: float) -> float:
+	var lv: int = level_of("warp_long")
+	if lv <= 0:
+		return raw_days
+	var level_data: Dictionary = TECH["warp_long"].levels[lv - 1]
+	var cap: float = float(level_data.get("travel_saturation_cap", 0.0))
+	var scale: float = float(level_data.get("travel_saturation_scale", 1.0))
+	return cap * (1.0 - exp(-raw_days / scale))
 
 ## 適合率算出時、株の耐性値に掛ける合成倍率（菌強化等）。Compat.total_compatibility()参照。
 func resistance_multiplier() -> float:

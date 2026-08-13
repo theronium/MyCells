@@ -106,6 +106,10 @@ func _travel_days_from(origin_id: String, target_body: Dictionary) -> int:
 	# BASE_DAYSは積み込み等の固定オーバーヘッドとして短縮対象に含めない。中距離ワープドライブは
 	# 倍率適用前の換算日数（BASE_DAYS + raw_days）が閾値以上の区間にのみ効くため、その基準と
 	# なる未短縮の日数をtravel_time_multiplier()に渡す。
+	# 長距離ワープドライブ開発後は倍率方式ではなく指数飽和カーブ（Research.saturated_raw_days()）
+	# に切り替わる——短距離・中距離の倍率とは重ねがけせず置き換える（research.gd warp_longのコメント参照）。
+	if Research.level_of("warp_long") > 0:
+		return int(BASE_DAYS + Research.saturated_raw_days(raw_days))
 	return int(BASE_DAYS + raw_days * Research.travel_time_multiplier(BASE_DAYS + raw_days))
 
 ## detail_panel.gdのボタン文言プレビュー用。実際にミッションを開始する際は、出発地と
