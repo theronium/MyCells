@@ -188,6 +188,103 @@ tutorial_01_dispatch_metabolism.txt`にmaster/naviの掛け合い＋第三者話
 - `_resize_panel()`のchrome（ヘッダー・ポートレート名等の余白）は厳密な計測ではなく
   概算値。実機で見た目がずれていたら数値調整が必要。
 
+## イベントカスタム機能の補助（実装済み、ユーザー提案）
+
+配信向けに、非技術者でも台詞・達成演出画像を差し替えられるようにしたいという提案
+（2026-08-14）。台詞側は`custom_dialogue.gd`（`user://custom_dialogue/`）で既に実装済み
+だったが、（a）フォーマットを手書きする前提でハードルが高い、（b）達成演出画像
+（`celebration_image`）には上書き機構が無い、という2点が残っていた。
+
+- `data/custom_images.gd`を新設（`CustomImages`オートロード）。`custom_dialogue.gd`の
+  画像版で、`user://custom_images/<event_id>.<webp|png|jpg|jpeg>`があれば
+  `event_panel.gd`の達成演出画像を上書きする。ファイルを削除すればデフォルトへ
+  自動フォールバックする（`custom_dialogue.gd`と同じ方針）。`celebration_image`を
+  元々持たないイベントでも新規に達成演出画像を追加できる
+  - 単純な`load()`はres://（.import済み）前提で、user://に置いた.import無し画像は
+    `Resource file not found`で失敗すると実機確認済み。`Image.load()`で直接デコードし
+    `ImageTexture.create_from_image()`でTexture2D化する経路を使う
+- `event_panel.gd`の`_on_event_completed()`は`CustomImages.get_celebration_image()`を
+  優先し、無ければ`event.celebration_image`にフォールバックする
+- `godot-experiment/custom/events/<event_id>_sample/`に、events.gdの全37イベント分の
+  サンプルフォルダを生成済み（`dialogue.txt`、`celebration_image`を持つ2件
+  `moon_09_send_migrants`・`federation_00_formed`のみ実際の画像を複製した`image.webp`も
+  同梱）。各`dialogue.txt`には書式説明と編集手順をコメントで埋め込み済み
+- `godot-experiment/apply_custom_events.bat`（英語のみ。cmd.exeのコードページ問題で
+  日本語を書かない方針——PITFALLS.md #14参照）が、`custom/events/`配下の`_sample`が付いて
+  いないフォルダを`user://custom_dialogue/`・`user://custom_images/`へコピーする。
+  コピー先はGodotのuser://実体（`%APPDATA%\Godot\app_userdata\MyCells Godot
+  Experiment\`）に直接依存するため、`config/name`が変わると要追従。既存ファイルを
+  上書きするだけで、ソース側フォルダが無くなった分の削除（プルーニング）はしない
+  （誤って意図しないファイルまで消さないための安全側の設計）
+- `godot-experiment/clear_custom_events.bat`（ユーザー提案2026-08-15、追加実装）を新設。
+  `apply_custom_events.bat`は上記の通り削除を行わないため、「反映を戻す」には専用の
+  クリアツールが要ることが分かった。引数無しなら確認を挟んで`custom_dialogue/`の`*.txt`・
+  `custom_images/`の対応拡張子を全クリア、`clear_custom_events.bat <event_id>`のように
+  イベントID引数を渡せば確認無しでそのイベント1件だけクリアする（`.bak`等クリア対象外の
+  ファイルは触らない）
+- `godot-experiment/open_custom_events.bat`（ユーザー提案2026-08-15、追加実装。初回は
+  `custom/events/`側を開く実装で作ったが、「反映する側＝`user://`側を開きたい」という
+  訂正を受けて作り直した）を新設。`user://custom_dialogue/`・`user://custom_images/`
+  （`%APPDATA%\Godot\app_userdata\MyCells Godot Experiment\`配下、無ければ作成してから）
+  の2つをエクスプローラーで開く。反映（apply）が実際にできているかの確認や、手動での
+  ファイル削除に使う
+- `custom/README.md`に使い方（コピー→`_sample`を外す→編集→bat実行→再起動）と、元に
+  戻す手順（`clear_custom_events.bat`、全体／1件指定の両方）、反映先を直接見る手順
+  （`open_custom_events.bat`）を記載
+- `.gitignore`に`godot-experiment/custom/events/*/`を除外・`*_sample/`のみ再許可する
+  パターンを追加。配信者が実際に作る「有効化フォルダ」（`_sample`無し）が誤ってコミット
+  されないようにする
+- 実機確認：`moon_09_send_migrants_sample`・`tutorial_01_dispatch_metabolism_sample`を
+  コピーして`_sample`を外し、`apply_custom_events.bat`実行→両イベント分が
+  `user://custom_dialogue/`・`user://custom_images/`へコピーされること、ヘッドレスで
+  `CustomDialogue.get_dialogue()`・`CustomImages.get_celebration_image()`がそれぞれ
+  正しく取得できること、上書きの無いイベントでは`null`が返ることを確認済み。続けて
+  `clear_custom_events.bat tutorial_01_dispatch_metabolism`で該当1件のみクリアされ
+  （既存の`.bak`ファイルや他イベントは無傷）、引数無し実行（確認プロンプトに`y`）で
+  残り全件クリアされることも確認済み。`open_custom_events.bat`実行→
+  `custom_dialogue`・`custom_images`の2ウィンドウがエクスプローラーで開くことを確認済み
+  （テスト後、生成物・有効化フォルダは削除済み）
+
+### カスタムキャラクター登録サンプルの追加（ユーザー提案2026-08-15）
+
+master/navi以外の第三者話者を登録する`@speaker`の書式自体は元々あったが、実際に使える
+サンプル（画像・書き方の実例）が無く「設定方法が無い」状態だった。`sandbox/`のChatGPT生成
+キャラクターシート（`ChatGPT_chara2_1〜4.png`、各1536×可変高さ・8列グリッド、1〜2行目が
+バストアップ、3〜4行目が同キャラのデフォルメ全身版）から16キャラクター分・32画像を
+切り出してサンプル化した。
+
+- `godot-experiment/custom/characters_sample/portraits/`に32枚（`<キャラ名>_bust.png`／
+  `<キャラ名>_chibi.png`）を配置。列幅192px固定（`chara_cells2/`の既存分割と同じグリッド
+  基準）で機械的に切り出し、境界のズレが無いことを目視確認済み
+- `godot-experiment/custom/characters_sample/speakers.txt`に、書式説明＋`@speaker`宣言の
+  実例（`elder_captain`・`pirate_redhead`の2件、portraitパスは適用後の実際の置き場である
+  `user://custom_dialogue/portraits/...`を指す）を用意
+- **バグ修正**：`event_panel.gd`の`_load_portrait()`は単純な`load()`を使っていたため、
+  カスタムキャラのuser://ポートレート（.import無し）は`custom_images.gd`と同じ理由で
+  読み込みに失敗していた（実機確認済み、`portrait=res://...`のビルトインmaster/naviだけ
+  たまたま動いていた）。`res://`はexport後も壊れないよう従来通り`load()`のまま、それ以外は
+  `Image.load()`＋`ImageTexture.create_from_image()`に分岐する形に修正
+- `apply_custom_events.bat`は`custom/characters/`（`characters_sample/`をコピー→
+  `_sample`を外したもの）があれば、`speakers.txt`を`user://custom_dialogue/
+  _custom_characters.txt`へ、`portraits/`の中身を`user://custom_dialogue/portraits/`へ
+  コピーする。イベントの中身をechoする行で`(...)`が`if`ブロックの丸括弧と衝突し
+  テキストが欠けるバグを実機で発見・修正（`(speakers.txt)`→`- speakers.txt`に変更。
+  `.bat`内で丸括弧を含む文字列をechoする際は要注意——PITFALLS.md行き候補）
+- `clear_custom_events.bat`に`characters`引数を追加。`_custom_characters.txt`と
+  `portraits/`の中身をクリアする。引数無しの全クリアにも同様に組み込み済み
+- `.gitignore`に`godot-experiment/custom/characters/`を追加（`characters_sample/`は
+  文字列が異なるため無条件で対象外、`events/`側のような否定パターンは不要）
+- `custom/README.md`にカスタムキャラクターの使い方・元に戻す手順を追記
+- 実機確認：`characters_sample`をコピーして`characters`にリネームし、
+  `apply_custom_events.bat`実行→`_custom_characters.txt`・`portraits/`32枚が
+  正しい場所へコピーされること、ヘッドレスで`CustomDialogue.get_speaker("elder_captain")`
+  が正しい名前・portraitパスを返すこと、`_load_portrait()`と同じロジック
+  （`Image.load()`＋`ImageTexture.create_from_image()`）でそのポートレートが実際に
+  デコードできること（192×274）、未知の話者idはnavi設定にフォールバックすることを確認。
+  続けて`clear_custom_events.bat characters`で該当分のみクリアされること、引数無しの
+  全クリアでもカスタムキャラ分が一緒にクリアされることを確認済み（テスト後、生成物・
+  有効化フォルダは削除済み）
+
 ## トロフィー的リソースシンクとユーザー素材の追加（ユーザーからの提案、要検討）
 
 資源が余ること自体は許容するが、ゲームバランスに影響しない消費先が欲しいという

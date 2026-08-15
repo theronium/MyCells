@@ -141,11 +141,15 @@ func show_speed_hint() -> void:
 ## セリフのみ（SMALLモード）。1つのターンに画像とセリフを同居させると、画面の縦方向が
 ## HUDに食われて狭いため画像を大きくできない、というジレンマがあった（ユーザー指摘
 ## 2026-08-11）。ターンを分ければ、画像を見せる瞬間はセリフ欄・ポートレートを気にせず
-## 画面の大部分を使える。
+## 画面の大部分を使える。画像はCustomImages.get_celebration_image()（user://custom_images/
+## <event_id>.<ext>、配信向けイベントカスタム機能）が優先で、無ければevent.celebration_image
+## にフォールバックする——CustomDialogueが台詞側で持つ優先順位と同じ形。
 func _on_event_completed(event_id: String) -> void:
 	var event: Dictionary = Events.get_event(event_id)
-	var image_path: String = event.get("celebration_image", "")
-	var image: Texture2D = load(image_path) if image_path != "" else null
+	var image: Texture2D = CustomImages.get_celebration_image(event_id)
+	if image == null:
+		var image_path: String = event.get("celebration_image", "")
+		image = load(image_path) if image_path != "" else null
 	var body: String = event.get("celebration_body", "目標を達成しました。")
 	var turns: Array = []
 	if image != null:
@@ -291,9 +295,20 @@ func _refresh_portraits() -> void:
 	master_portrait.texture = _load_portrait(_slot_occupant.get("left", "master"))
 	navi_portrait.texture = _load_portrait(_slot_occupant.get("right", "navi"))
 
+## res://（ビルトインmaster/naviの既定ポートレート、.import済み）はload()で読む——
+## Image.load()経由にすると動作はするがエクスポート後に壊れる旨の警告が出る（実機確認済み、
+## custom_images.gdのコメント参照）。res://以外（カスタムキャラのuser://ポートレート、
+## .import無し）はload()が失敗するため、Image.load()＋ImageTexture.create_from_image()で読む。
 func _load_portrait(speaker_id: String) -> Texture2D:
 	var path: String = CustomDialogue.get_speaker(speaker_id).get("portrait", "")
-	return load(path) if path != "" else null
+	if path == "":
+		return null
+	if path.begins_with("res://"):
+		return load(path)
+	var image := Image.new()
+	if image.load(path) != OK:
+		return null
+	return ImageTexture.create_from_image(image)
 
 ## 話者が左スロットなら[Tail, Bubble]（Tailは左向き＝point_right=false）、
 ## 右スロットなら[Bubble, Tail]（Tailは右向き）にBubbleRowの子順を組み直す。

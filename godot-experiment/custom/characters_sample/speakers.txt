@@ -1,0 +1,31 @@
+# 配信向けイベントカスタム機能 — カスタムキャラクター登録サンプル
+# ------------------------------------------------------------
+# 使い方：
+#   1. このフォルダ名から「_sample」を取った名前のフォルダを作る
+#      （このフォルダをコピーしてリネームすればOK。中のファイル名はそのままでよい）
+#   2. speakers.txtを編集し、使いたいキャラクターだけ@speaker行を残す（他は削除してよい）。
+#      portraits/フォルダの画像はそのまま使ってもよいし、任意の画像に差し替えてもよい
+#   3. 各イベントのdialogue.txt側で、speaker欄にここで宣言したidを書けばその会話に登場する
+#      （例：elder_captain: いらっしゃい、お客さん。）
+#   4. godot-experiment/apply_custom_events.bat を実行する
+#   5. ゲームを再起動すると反映される
+#
+# 書式：@speaker id name=表示名 portrait=画像パス side=left|right
+#   - id      … dialogue.txt側から参照するキー（英数字推奨、master/naviは予約済み）
+#   - name    … 吹き出しに表示される名前
+#   - portrait … ポートレート画像のパス。portraits/フォルダの画像を使う場合は
+#     "user://custom_dialogue/portraits/ファイル名" と書く（apply実行後の実際の置き場）
+#   - side    … 省略時のデフォルト配置（left/right）。ターン側で@side指定があればそちらが優先
+#
+# portraits/に同梱したサンプル画像（bust=バストアップ、chibi=デフォルメ全身。どちらも
+# そのまま使える。ファイル名は「キャラ名_bust.png」「キャラ名_chibi.png」）：
+#   soldier_dark / blonde_pilot / scientist_glasses / elder_captain /
+#   engineer_goggles / cyborg_white / soldier_dark2 / pirate_redhead /
+#   reptilian / elf_silver / robot_humanoid / robot_spider /
+#   doctor_gray / medic_blonde / hooded_masked / robot_black
+#
+# 元に戻すには：godot-experiment/clear_custom_events.bat characters
+# ------------------------------------------------------------
+
+@speaker elder_captain name=老船長 portrait=user://custom_dialogue/portraits/elder_captain_bust.png side=left
+@speaker pirate_redhead name=赤毛の航海士 portrait=user://custom_dialogue/portraits/pirate_redhead_bust.png side=right

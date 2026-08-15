@@ -7,3 +7,8 @@ sandbox/
 # Godot
 godot-experiment/.godot/
 godot-experiment/export_presets.cfg
+
+# Event custom feature: streamer-authored folders (activated copies of *_sample), not the templates
+godot-experiment/custom/events/*/
+!godot-experiment/custom/events/*_sample/
+godot-experiment/custom/characters/
