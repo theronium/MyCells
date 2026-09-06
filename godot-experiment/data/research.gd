@@ -25,6 +25,7 @@ const BRANCHES := {
 	"fungal": {"label": "菌種", "color": Color(0.290, 0.671, 0.620, 0.35)},
 	"migration": {"label": "移民", "color": Color(0.55, 0.55, 0.85, 0.35)},
 	"galaxy": {"label": "FTL・銀河進出", "color": Color(0.70, 0.40, 0.80, 0.35)},
+	"nuclear": {"label": "核変換", "color": Color(0.55, 0.80, 0.30, 0.35)},
 }
 
 ## levels: [{cost, dev_days, ...効果...}, ...]。配列のインデックス0がLv1の内容（Lv0は
@@ -155,6 +156,42 @@ const TECH := {
 			{"cost": 12000.0, "dev_days": 60, "population_per_ship": 200.0},
 		],
 	},
+	## design/research.md「核変換プローブブランチ」。菌の研究蓄積を経由しない
+	## 「地球圏（人類文明）側の技術」という位置づけのため、migrant_ship等と同じく
+	## requiresを空にする（テラフォーミングとは独立した系統、その前提条件にもしない）。
+	## max_zはEvolvedSpecies「核変換宿主種」定着済みの天体で変換可能な原子番号上限
+	## （Phase 3のEU→金属変換メカニクスが参照する想定、現時点では値を持たせるだけ）。
+	"nuclear_probe_civilian": {
+		"id": "nuclear_probe_civilian", "name": "核変換プローブ（民生グレード）", "branch": "nuclear",
+		"desc": "マイコプラズマギカ（生物的核変換細菌）用のコンタクトプローブを実用化する（核変換ブランチ）。Z≤20の軽元素変換を解禁するが、効果はEvolvedSpecies「核変換宿主種」が定着した天体でのみ発揮される。前提となる技術は無く、単独で研究に着手できる。",
+		"requires": [],
+		"levels": [
+			{"cost": 10000.0, "dev_days": 60, "max_z": 20},
+		],
+	},
+	## 変換ロス率を段階的に低減する多段技術（cruising_range等と同じ「絶対値を段階的に
+	## 積み増す」パターン）。loss_rateは「変換時に失われる割合」なので低いほど良い。
+	"nuclear_probe_mass_production": {
+		"id": "nuclear_probe_mass_production", "name": "プローブ量産技術", "branch": "nuclear",
+		"desc": "コンタクトプローブの製造精度を高め、核変換時のロス率を段階的に下げる（核変換ブランチ）。",
+		"requires": [{"tech_id": "nuclear_probe_civilian", "min_level": 1}],
+		"levels": [
+			{"cost": 8000.0, "dev_days": 45, "loss_rate": 0.5},
+			{"cost": 16000.0, "dev_days": 60, "loss_rate": 0.35},
+			{"cost": 30000.0, "dev_days": 75, "loss_rate": 0.2},
+		],
+	},
+	## wiim_024「国家管理品目」設定に準じ、民生グレードよりコスト・開発日数を一段重くする。
+	## pressure.mdの政情値等を追加ゲートとする案はdesign/research.md「未確定事項」のまま
+	## 据え置き、現時点ではrequires_techのみで解禁する。
+	"nuclear_probe_military": {
+		"id": "nuclear_probe_military", "name": "核変換プローブ（軍事グレード）", "branch": "nuclear",
+		"desc": "重元素まで扱える高精度プローブを実用化する（核変換ブランチ）。Z>50の重元素変換を解禁する。国家管理品目という設定のため民生グレードより重いコストを要する。",
+		"requires": [{"tech_id": "nuclear_probe_civilian", "min_level": 1}],
+		"levels": [
+			{"cost": 40000.0, "dev_days": 90, "max_z": 999},
+		],
+	},
 	## design/galaxy.md「前提技術ノード：FTL通信・FTLエンジン」。この2つが揃うまで
 	## 恒星系外へは出られない（片方だけでは出られない）。cosmo_shellよりさらに後半の
 	## 到達点という位置づけのため、コスト・開発日数はメガストラクチャー級より一段重くする。
@@ -187,6 +224,58 @@ const TECH := {
 		"levels": [
 			{"cost": 100000.0, "dev_days": 100, "ftl_cost_per_day_mult": 0.8},
 			{"cost": 200000.0, "dev_days": 150, "ftl_cost_per_day_mult": 0.6},
+		],
+	},
+	## design/galaxy.md「コズミックマイス空間展開」。天体依存型・太陽依存型は排他選択
+	## （SpaceExpansion.start_deployment()側で一度選んだら変更不可）だが、研究自体は両方
+	## 個別に開発できる（どちらを選ぶかは展開開始時、研究時点では決めない）。天体依存型は
+	## 「既存インフラの延長」というコンセプト通り太陽依存型よりコストを抑える——design/
+	## galaxy.md「解禁条件」の閾値A＜閾値Bという非対称性を、研究蓄積閾値ではなくコストの
+	## 非対称性として表現する（research.gdは研究蓄積を実装しない、Phase 1コメント参照）。
+	## 天体依存型はさらに「④フェーズ運用実績のある天体が1つ以上」という状態条件を
+	## SpaceExpansion.can_start_body_type()で別途チェックする（requiresでは表現できない
+	## 天体状態の条件のため、thermal_controlのcan_build_at()と同じ扱い）。
+	"space_expansion_body": {
+		"id": "space_expansion_body", "name": "宙域展開（天体依存型）", "branch": "galaxy",
+		"desc": "母天体のエネルギー収支に依存し、その近傍軌道上に構造物として広がる宙域展開を解禁する（FTL・銀河進出ブランチ）。既存の④フェーズ運用実績を土台にするため、太陽依存型より低コストで着手できる。前提となる技術は無く、単独で研究に着手できる。",
+		"requires": [],
+		"levels": [
+			{"cost": 60000.0, "dev_days": 100},
+		],
+	},
+	"space_expansion_free": {
+		"id": "space_expansion_free", "name": "宙域展開（太陽依存型）", "branch": "galaxy",
+		"desc": "太陽光のみに依存し、天体の定着状況と無関係に惑星の公転軌道上へリング状展開する宙域展開を解禁する（FTL・銀河進出ブランチ）。天体の巡り合わせから完全に独立する代わり、天体依存型より重いコストを要する。前提となる技術は無く、単独で研究に着手できる。",
+		"requires": [],
+		"levels": [
+			{"cost": 120000.0, "dev_days": 130},
+		],
+	},
+	## cruising_range等と同じ「絶対値を段階的に積み増す」多段技術。area_capは展開面積の
+	## 上限（抽象単位）——実際にこの上限まで生成するにはSpaceExpansion.generate_area()の
+	## 生成コストを別途払う必要がある（design/galaxy.md「研究による上限解除は『広げてよい
+	## 範囲』を決めるだけ」）。
+	"space_expansion_area": {
+		"id": "space_expansion_area", "name": "宙域展開面積拡張", "branch": "galaxy",
+		"desc": "コズミックマイス空間展開の展開面積上限を段階的に引き上げる（FTL・銀河進出ブランチ）。上限を引き上げても、実際に面積を広げるには別途生成コストが要る。",
+		"requires": [],
+		"levels": [
+			{"cost": 20000.0, "dev_days": 60, "area_cap": 10.0},
+			{"cost": 40000.0, "dev_days": 90, "area_cap": 25.0},
+			{"cost": 70000.0, "dev_days": 120, "area_cap": 50.0},
+		],
+	},
+	## design/research.md「元素鋳造ブランチ」（wiim_124出典）。核変換プローブ（軍事グレード）
+	## が前提（design/research.mdの依存関係）。FTL理論導出済み（Research.ftl_unlocked()）・
+	## 太陽依存型展開の規模条件はtech.requiresでは表現できない複合条件のため、
+	## ElementCasting.can_unlock()側でRESEARCH.level_of("coherent_harvest_array")と
+	## 合わせてチェックする。
+	"coherent_harvest_array": {
+		"id": "coherent_harvest_array", "name": "分散コヒーレント収穫網", "branch": "galaxy",
+		"desc": "恒星系規模に分散したカシミール板アレイでゼロ点エネルギーを収穫し、トポロジカル鋳型による元素変換を行う（FTL・銀河進出ブランチ、出典wiim_124）。核変換プローブ（軍事グレード）とFTL理論導出済み・太陽依存型展開の一定規模到達が揃って初めて意味を持つ、終盤の到達点。",
+		"requires": [{"tech_id": "nuclear_probe_military", "min_level": 1}],
+		"levels": [
+			{"cost": 150000.0, "dev_days": 150},
 		],
 	},
 }
@@ -347,6 +436,57 @@ func cruising_range_au() -> float:
 ## 銀河マップ・恒星系外への移動を解禁するかどうかの判定に使う。
 func ftl_unlocked() -> bool:
 	return level_of("ftl_comms") > 0 and level_of("ftl_engine") > 0
+
+## design/research.md「核変換プローブブランチ」：民生グレードが研究済みかどうか
+## （EvolvedSpecies「核変換宿主種」が効果を発揮するための追加条件、Phase 3で使用予定）。
+func nuclear_probe_unlocked() -> bool:
+	return level_of("nuclear_probe_civilian") > 0
+
+## 現在変換可能な原子番号の上限。民生グレード未研究なら0（変換不可）、民生グレードのみ
+## なら20、軍事グレードまで研究済みなら999（上限なし相当）。cruising_range_au()と同じ
+## 「絶対値を段階ごとに上書き」パターン（multiplicativeな_current_level_effect_product()
+## は使わない）。
+func max_transmutable_z() -> int:
+	if level_of("nuclear_probe_military") > 0:
+		return int(TECH["nuclear_probe_military"].levels[0].get("max_z", 999))
+	if level_of("nuclear_probe_civilian") > 0:
+		return int(TECH["nuclear_probe_civilian"].levels[0].get("max_z", 20))
+	return 0
+
+## 未研究時のロス率（プローブ量産技術に一切投資していない状態）。核変換プローブ
+## （民生グレード）だけを研究した直後の初期値で、BASE_CRUISING_RANGE_AUと同じ
+## 「研究前提の技術が無くても最低限成立する」フォールバック値の役割を持つ。
+const BASE_TRANSMUTE_LOSS_RATE := 0.7
+
+## 現在の変換ロス率（低いほど良い）。プローブ量産技術のレベルに応じた絶対値
+## （cruising_range_au()と同じパターン）。
+func transmute_loss_rate() -> float:
+	var lv: int = level_of("nuclear_probe_mass_production")
+	if lv <= 0:
+		return BASE_TRANSMUTE_LOSS_RATE
+	return float(TECH["nuclear_probe_mass_production"].levels[lv - 1].get("loss_rate", BASE_TRANSMUTE_LOSS_RATE))
+
+## design/galaxy.md「コズミックマイス空間展開」：型ごとの研究解禁状態。
+## SpaceExpansion.can_start_body_type()/can_start_free_type()が呼ぶ。
+func space_expansion_body_unlocked() -> bool:
+	return level_of("space_expansion_body") > 0
+
+func space_expansion_free_unlocked() -> bool:
+	return level_of("space_expansion_free") > 0
+
+## 現在の展開面積上限（抽象単位）。cruising_range_au()と同じ「絶対値を段階ごとに上書き」
+## パターン。未研究なら0（＝展開を始めていても生成できる面積が無い）。
+func space_expansion_area_cap() -> float:
+	var lv: int = level_of("space_expansion_area")
+	if lv <= 0:
+		return 0.0
+	return float(TECH["space_expansion_area"].levels[lv - 1].get("area_cap", 0.0))
+
+## design/research.md「元素鋳造ブランチ」の技術面ゲート（分散コヒーレント収穫網が
+## 研究済みか）。FTL理論導出済み・太陽依存型展開の規模条件はElementCasting側で
+## 別途チェックする（この関数はTECHレベルの条件のみ）。
+func coherent_harvest_array_unlocked() -> bool:
+	return level_of("coherent_harvest_array") > 0
 
 ## 「ニューゲーム」用。
 func reset() -> void:

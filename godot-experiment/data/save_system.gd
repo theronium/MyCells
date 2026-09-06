@@ -77,6 +77,9 @@ func _write_save(filename: String, display_name: String, elapsed_days: int, ui_s
 		"federation": Federation.get_save_state(),
 		"history": HistoryLog.get_save_state(),
 		"mining": Mining.get_save_state(),
+		"transmutation": Transmutation.get_save_state(),
+		"space_expansion": SpaceExpansion.get_save_state(),
+		"element_casting": ElementCasting.get_save_state(),
 	}
 	var file := FileAccess.open(SAVE_DIR + filename, FileAccess.WRITE)
 	file.store_string(JSON.stringify(data))
@@ -109,6 +112,9 @@ func load_game(filename: String) -> Dictionary:
 	Federation.load_save_state(data.get("federation", {}))
 	HistoryLog.load_save_state(data.get("history", {}))
 	Mining.load_save_state(data.get("mining", {}))
+	Transmutation.load_save_state(data.get("transmutation", {}))
+	SpaceExpansion.load_save_state(data.get("space_expansion", {}))
+	ElementCasting.load_save_state(data.get("element_casting", {}))
 
 	var ui: Dictionary = data.get("ui", {})
 	return {

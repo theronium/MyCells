@@ -93,8 +93,13 @@ func _process(delta: float) -> void:
 			## Colonies.monthly_tick()の後・Economy.monthly_tick()の前に置く。Coloniesは
 			## body.eu/metal/rare_metalを直接代入（上書き）するため、先に走らせてから
 			## Miningが加算する順序にしないと、菌のコロニーがある天体では採掘収入が
-			## 消えてしまう（mining.gd _add_income()参照）。
+			## 消えてしまう（mining.gd _add_income()参照）。Transmutationも同じ理由で
+			## Coloniesの直後に置くが、Miningと違いColoniesと同じ天体集合を対象にするため、
+			## 上書きではなくbody.eu/metal/rare_metalへの加減算で動く（transmutation.gd参照）。
+			Transmutation.monthly_tick()
 			Mining.monthly_tick()
+			SpaceExpansion.monthly_tick()
+			ElementCasting.monthly_tick()
 			Economy.monthly_tick()
 			Habitation.monthly_tick()
 			Federation.monthly_tick()

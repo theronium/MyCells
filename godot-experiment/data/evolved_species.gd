@@ -10,8 +10,9 @@ extends Node
 ##   BASE_STRAINSと同じ形（resistance/energy_level/growth_level/metal_level/
 ##   rare_metal_level）を持つ、populationを持つ独立した新規種エントリとして扱う。
 ##
-## 金星イベントに必要な範囲（高温/高圧/酸性適応種、大気産生種、硫黄代謝種）のみを
-## 実装する。他のspecies.md記載種は同じパターンで追加できるよう汎用に作ってある。
+## 金星イベントに必要な範囲（高温/高圧/酸性適応種、大気産生種、硫黄代謝種）に加えて、
+## 核変換プローブブランチ（research.gd）が参照する核変換宿主種を実装する。他のspecies.md
+## 記載種は同じパターンで追加できるよう汎用に作ってある。
 
 ## 各適応：軸(axis)・耐性ボーナス(bonus)・要求する株の組み合わせ(combo)・
 ## 発現に必要な天体側の影響値の下限(threshold)・月あたりの発現確率(monthly_chance)。
@@ -88,6 +89,27 @@ const EVOLVED_SPECIES := {
 			"requires_atmosphere": "any",
 		},
 	},
+	## design/species.md クロステーブル「共生株＋代謝株」→核変換宿主種。check_emergence()の
+	## parent_key1本化パターン（field_generatorのコメント参照）に合わせ、代謝株
+	## （sulfur_metabolizerと同じ「資源産出寄り」の主軸）を単独のparent_keyにする。
+	## 他の進化種と違いテラフォーミング用途ではないため、requires_purposeを空にして
+	## 「改」限定を外す（地球圏のような既存の住天体でも発現しうる）。requires_techは
+	## research.gd「核変換プローブ（民生グレード）」研究済みを追加条件にする
+	## （design/research.md「核変換宿主種が定着した天体でのみ効果を発揮する」）。
+	## resistance/energy_level等はこの種自体の生存性能で、実際の資源変換量は
+	## Phase 3のEU→金属変換メカニクスが天体のEU収入とResearch.max_transmutable_z()/
+	## transmute_loss_rate()から別途計算する（この種自体はmetal_level等を持たない）。
+	"nuclear_host": {
+		"key": "nuclear_host", "label": "核変換宿主種",
+		"desc": "マイコプラズマギカ（生物的核変換細菌）と共生し、コンタクトプローブとの接触面積を稼ぐ。単体では核変換できないが、定着した天体はプローブとの協調でEU収入を金属・レアメタルへ変換できるようになる。",
+		"resistance": {"temp": 15, "pressure": 15, "gravity": 15, "radiation": 15, "acid": 15},
+		"energy_level": 1, "growth_level": 1, "metal_level": 0, "rare_metal_level": 0,
+		"parent_key": "metabolism",
+		"emergence": {
+			"population_threshold": 150.0, "min_compat": 0.5, "months_required": 6,
+			"requires_atmosphere": "any", "requires_purpose": "", "requires_tech": "nuclear_probe_civilian",
+		},
+	},
 }
 
 ## Strains.find()の代わりに使う、進化種も解決できるlookup。基本株を優先して探す
@@ -159,12 +181,16 @@ static func check_emergence(body: Dictionary, colony: Dictionary) -> void:
 
 		var parent_entry = _find_entry(colony, spec.parent_key)
 		var qualifies: bool = parent_entry != null
-		if qualifies and body.get("purpose", "") != "改":
-			# テラフォーミング対象外の天体（地球圏等）では発現させない。requires_atmosphere="any"
-			# だけだと、光合成株が最も育ちやすい地球圏で先に発現してしまい（適合率がほぼ100%・
-			# 個体数上限1000まで即座に伸びるため）、本来の対象（金星等）でいつまで経っても
-			# 発現しない、という実際に起きた不具合の原因だった。
-			qualifies = false
+		if qualifies:
+			# テラフォーミング対象外の天体（地球圏等）では発現させない、という制約は種ごとに
+			# requires_purposeで設定する（未指定なら既存挙動と同じ「改」限定がデフォルト）。
+			# requires_atmosphere="any"だけだと、光合成株が最も育ちやすい地球圏で先に発現して
+			# しまい（適合率がほぼ100%・個体数上限1000まで即座に伸びるため）、本来の対象
+			# （金星等）でいつまで経っても発現しない、という実際に起きた不具合の原因だった。
+			# 核変換宿主種のようにテラフォーミング用途でない種は空文字を指定して制約を外す。
+			var required_purpose: String = emergence.get("requires_purpose", "改")
+			if required_purpose != "" and body.get("purpose", "") != required_purpose:
+				qualifies = false
 		if qualifies:
 			var req_atmo: String = emergence.requires_atmosphere
 			if req_atmo != "any" and body.get("atmosphere_type", "") != req_atmo:
@@ -173,6 +199,12 @@ static func check_emergence(body: Dictionary, colony: Dictionary) -> void:
 			var parent_strain: Dictionary = Strains.find(spec.parent_key)
 			var compat: float = Compat.effective_compatibility(body, parent_strain, parent_entry)
 			if parent_entry.population < emergence.population_threshold or compat < emergence.min_compat:
+				qualifies = false
+		if qualifies:
+			# 核変換宿主種「核変換プローブ（民生グレード）研究済み」のような、研究ツリー側の
+			# 追加ゲート（未指定なら制約なし）。
+			var required_tech: String = emergence.get("requires_tech", "")
+			if required_tech != "" and Research.level_of(required_tech) <= 0:
 				qualifies = false
 
 		if not qualifies:

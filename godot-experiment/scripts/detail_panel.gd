@@ -96,6 +96,8 @@ func show_body(body: Dictionary) -> void:
 
 	_update_env_section(body)
 	_update_mining_section(body)
+	_update_transmutation_section(body)
+	_update_space_expansion_section(body)
 	_update_terraform_section(body)
 	_update_habitation_section(body)
 	_update_area_section(body)
@@ -409,6 +411,27 @@ var _mining_header: Label = null
 var _mining_status_list: VBoxContainer = null
 var _mining_button: LinkButton = null
 
+## _mining_sectionと同じ「初回だけノード生成、以降は中身の更新のみ」パターン。専用の
+## シーンノードは持たせず、mining_sectionの親（LeftColumn）へ動的に子として挿し込む
+## （_open_area_popup()のHBoxContainer.new()等と同じ、このコードベースの既存作法）。
+var _transmutation_section: VBoxContainer = null
+var _transmutation_status_label: Label = null
+var _transmutation_spinbox: SpinBox = null
+var _transmutation_apply_button: LinkButton = null
+
+## design/ui.md「1.5 宙域コロニーパネル」の暫定的な入り口。本来は太陽依存型は天体に
+## 紐付かないためL4/L5ノード＋専用の軽量パネルに置く設計だが、そちらはorbit_map.gdの
+## 描画コード（トロヤ群パターンの流用）とゴッドビュー側のクリック導線を要する別途の
+## 作業になるため、まずこのセクションで機能そのものを動かせる状態にする。地球圏
+## （chronos、単一恒星系ゲームの起点）でのみ表示し、天体依存型・太陽依存型どちらも
+## ここから展開開始・面積生成・元素鋳造の鋳型建造まで一通り操作できる。
+var _expansion_section: VBoxContainer = null
+var _expansion_status_label: Label = null
+var _expansion_body_button: LinkButton = null
+var _expansion_free_button: LinkButton = null
+var _expansion_generate_button: LinkButton = null
+var _expansion_mold_list: VBoxContainer = null
+
 func _update_mining_section(body: Dictionary) -> void:
 	var eligible: bool = Bodies.is_swarm(body.id)
 	mining_section.visible = eligible
@@ -469,6 +492,184 @@ func _update_mining_section(body: Dictionary) -> void:
 	for connection in _mining_button.pressed.get_connections():
 		_mining_button.pressed.disconnect(connection.callable)
 	_mining_button.pressed.connect(func(): request_mining.emit(body))
+
+## design/research.md「核変換プローブブランチ」変換フロー：「メイン画面で当該天体のEU
+## 月次収入から変換量を指定」をSpinBox＋適用ボタンで実装する（overlay_panel.gd派遣画面と
+## 同じSpinBoxによる数量指定の作法）。Transmutation.can_convert_at()（核変換宿主種の定着＋
+## 核変換プローブ（民生グレード）研究済み）を満たさない天体では非表示にする。
+func _update_transmutation_section(body: Dictionary) -> void:
+	var eligible: bool = Transmutation.can_convert_at(body.id)
+	if _transmutation_section == null:
+		_transmutation_section = VBoxContainer.new()
+		var left_column: Node = mining_section.get_parent()
+		left_column.add_child(_transmutation_section)
+		left_column.move_child(_transmutation_section, mining_section.get_index() + 1)
+
+		var header := Label.new()
+		header.text = "核変換（EU→金属変換）"
+		header.add_theme_font_size_override("font_size", 13)
+		_transmutation_section.add_child(header)
+
+		_transmutation_status_label = Label.new()
+		_transmutation_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+		_transmutation_section.add_child(_transmutation_status_label)
+
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		_transmutation_spinbox = SpinBox.new()
+		_transmutation_spinbox.min_value = 0
+		_transmutation_spinbox.step = 10
+		_transmutation_spinbox.custom_minimum_size = Vector2(90, 0)
+		row.add_child(_transmutation_spinbox)
+		_transmutation_apply_button = UiStyle.make_link("変換量を設定")
+		row.add_child(_transmutation_apply_button)
+		_transmutation_section.add_child(row)
+
+	_transmutation_section.visible = eligible
+	if not eligible:
+		return
+
+	# 月をまたぐと当月のEU収入は変わりうるため、SpinBoxの上限は「現在のEU収入」と
+	# 「既に指定済みの額」の大きい方にする——既存の指定額がたまたま今月の上限を
+	# 超えていても表示上0に切り詰めない（実際の変換量はTransmutation.monthly_tick()側で
+	# min(指定額, 当月のEU収入)にクランプされるため、ここは表示上の操作可能域の話）。
+	var current_eu: float = float(body.eu) if body.eu != null else 0.0
+	var current_rate: float = Transmutation.rate_for(body.id)
+	_transmutation_spinbox.max_value = max(current_eu, current_rate)
+	_transmutation_spinbox.value = current_rate
+
+	var loss_pct: int = roundi(Research.transmute_loss_rate() * 100.0)
+	var last: Dictionary = Transmutation.last_result_for(body.id)
+	if last.is_empty():
+		_transmutation_status_label.text = "変換ロス率%d%%。今月の変換実績はまだありません。" % loss_pct
+	else:
+		_transmutation_status_label.text = "変換ロス率%d%%。先月：EU%d分→金属%d・レアメタル%d" % [
+			loss_pct, roundi(last.converted_eu), roundi(last.metal), roundi(last.rare_metal),
+		]
+
+	for connection in _transmutation_apply_button.pressed.get_connections():
+		_transmutation_apply_button.pressed.disconnect(connection.callable)
+	_transmutation_apply_button.pressed.connect(func():
+		Transmutation.set_conversion_rate(body.id, _transmutation_spinbox.value)
+		refresh()
+	)
+
+## _expansion_section系ノードの説明はvar宣言側のコメント参照。chronos限定で表示する
+## （design/ui.md「1.5」の本来の置き場所であるL4/L5ノード実装までの暫定入り口）。
+func _update_space_expansion_section(body: Dictionary) -> void:
+	var eligible: bool = body.id == "chronos"
+	if _expansion_section == null:
+		_expansion_section = VBoxContainer.new()
+		var left_column: Node = mining_section.get_parent()
+		left_column.add_child(_expansion_section)
+		left_column.move_child(_expansion_section, _transmutation_section.get_index() + 1)
+
+		var header := Label.new()
+		header.text = "宙域展開（コズミックマイス空間展開）"
+		header.add_theme_font_size_override("font_size", 13)
+		_expansion_section.add_child(header)
+
+		_expansion_status_label = Label.new()
+		_expansion_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+		_expansion_section.add_child(_expansion_status_label)
+
+		var deploy_row := HBoxContainer.new()
+		deploy_row.add_theme_constant_override("separation", 6)
+		_expansion_body_button = UiStyle.make_link("天体依存型で展開開始")
+		_expansion_free_button = UiStyle.make_link("太陽依存型で展開開始")
+		deploy_row.add_child(_expansion_body_button)
+		deploy_row.add_child(_expansion_free_button)
+		_expansion_section.add_child(deploy_row)
+
+		_expansion_generate_button = UiStyle.make_link("面積を10広げる")
+		_expansion_section.add_child(_expansion_generate_button)
+
+		_expansion_mold_list = VBoxContainer.new()
+		_expansion_section.add_child(_expansion_mold_list)
+
+	_expansion_section.visible = eligible
+	if not eligible:
+		return
+
+	var deployed: bool = SpaceExpansion.is_deployed()
+	_expansion_body_button.visible = not deployed
+	_expansion_free_button.visible = not deployed
+	_expansion_generate_button.visible = deployed
+
+	if not deployed:
+		# can_start_body_type()/can_start_free_type()はどちらも「研究済み」と「（天体依存型
+		# のみ）④フェーズ運用実績のある天体が1つ以上」のAND条件。以前はここで後者しか
+		# 文言に出しておらず、研究が済んでいなくても「満たしている」と表示されてしまう
+		# 不具合があった（ユーザー指摘）。ボタンの無効化理由が一目で分かるよう、型ごとに
+		# 両方の条件を個別に出す。
+		var body_tech_ok: bool = Research.space_expansion_body_unlocked()
+		var body_state_ok: bool = not Colonies.colonies.is_empty()
+		var free_tech_ok: bool = Research.space_expansion_free_unlocked()
+		_expansion_status_label.text = (
+			"未展開。\n天体依存型：%s／④フェーズ運用実績のある天体%s\n太陽依存型：%s"
+		) % [
+			"研究済み" if body_tech_ok else "未研究（技術ツリーで解放してください）",
+			"あり" if body_state_ok else "なし",
+			"研究済み" if free_tech_ok else "未研究（技術ツリーで解放してください）",
+		]
+		_expansion_body_button.disabled = not SpaceExpansion.can_start_body_type()
+		_expansion_free_button.disabled = not SpaceExpansion.can_start_free_type()
+
+		for connection in _expansion_body_button.pressed.get_connections():
+			_expansion_body_button.pressed.disconnect(connection.callable)
+		_expansion_body_button.pressed.connect(func():
+			SpaceExpansion.start_deployment("body", body.id)
+			refresh()
+		)
+		for connection in _expansion_free_button.pressed.get_connections():
+			_expansion_free_button.pressed.disconnect(connection.callable)
+		_expansion_free_button.pressed.connect(func():
+			SpaceExpansion.start_deployment("free")
+			refresh()
+		)
+	else:
+		var kind_label: String = "天体依存型" if SpaceExpansion.kind == "body" else "太陽依存型"
+		_expansion_status_label.text = "%s／面積 %.0f / %.0f（維持費 %d EU/月）" % [
+			kind_label, SpaceExpansion.generated_area, SpaceExpansion.area_cap(), roundi(SpaceExpansion.maintenance_cost()),
+		]
+		var gen_cost: Dictionary = SpaceExpansion.generate_cost_for(10.0)
+		_expansion_generate_button.text = "面積を10広げる（%s）" % _cost_text(gen_cost.eu, gen_cost.metal, gen_cost.rare_metal)
+		_expansion_generate_button.disabled = (
+			SpaceExpansion.generated_area + 10.0 > SpaceExpansion.area_cap()
+			or not Economy.can_afford(gen_cost.eu, gen_cost.metal, gen_cost.rare_metal)
+		)
+		for connection in _expansion_generate_button.pressed.get_connections():
+			_expansion_generate_button.pressed.disconnect(connection.callable)
+		_expansion_generate_button.pressed.connect(func():
+			SpaceExpansion.generate_area(10.0)
+			refresh()
+		)
+
+	for child in _expansion_mold_list.get_children():
+		_expansion_mold_list.remove_child(child)
+		child.queue_free()
+	if ElementCasting.can_unlock():
+		for element_key in ElementCasting.ELEMENTS:
+			var spec: Dictionary = ElementCasting.ELEMENTS[element_key]
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 6)
+			if ElementCasting.has_mold(element_key):
+				var done_label := Label.new()
+				done_label.text = "%s：建造済み（月%d金属・%dレアメタル）" % [
+					spec.label, roundi(spec.get("monthly_metal", 0.0)), roundi(spec.get("monthly_rare", 0.0)),
+				]
+				row.add_child(done_label)
+			else:
+				var mold_btn := UiStyle.make_link("%sを建造（%s）" % [
+					spec.label, _cost_text(spec.build_eu, spec.get("build_metal", 0.0), spec.get("build_rare", 0.0)),
+				])
+				mold_btn.disabled = not ElementCasting.can_build_mold(element_key)
+				mold_btn.pressed.connect(func():
+					ElementCasting.build_mold(element_key)
+					refresh()
+				)
+				row.add_child(mold_btn)
+			_expansion_mold_list.add_child(row)
 
 ## Bodies.axis_label()の完全文（例：「温度：-12℃（低温寄り・やや過酷）」）を軸名部分
 ## （「温度」）と短縮値部分（「-12℃」、「（説明）」は落とす）に分け、縦に「軸名／数値／
